@@ -1,0 +1,33 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  dir: linux,   bin: plugin }
+          - { os: macos-latest,   dir: macos,   bin: plugin }
+          - { os: windows-latest, dir: windows, bin: plugin.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Assemble plugin folder
+        shell: bash
+        run: |
+          mkdir -p dist/geodb-manager/bin/${{ matrix.dir }}
+          cp plugin.json README.md dist/geodb-manager/
+          cp target/release/${{ matrix.bin }} dist/geodb-manager/bin/${{ matrix.dir }}/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geodb-manager-${{ matrix.dir }}
+          path: dist/geodb-manager

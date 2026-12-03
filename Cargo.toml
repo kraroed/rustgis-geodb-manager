@@ -1,0 +1,22 @@
+[package]
+name = "rustgis-geodb-manager"
+version = "0.1.0"
+edition = "2021"
+description = "Geodatabase manager/editor process plugin for RustGIS"
+license = "MIT"
+
+# The process-plugin packaging expects the executable to be called `plugin`.
+[[bin]]
+name = "plugin"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[profile.release]
+lto = true
+strip = true
