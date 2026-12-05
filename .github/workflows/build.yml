@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --all-targets
       - name: Build
         run: cargo build --release
       - name: Assemble plugin folder
