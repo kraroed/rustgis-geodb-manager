@@ -2,18 +2,29 @@ name: build
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release-tag:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build and test (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest,  dir: linux,   bin: plugin }
-          - { os: macos-latest,   dir: macos,   bin: plugin }
-          - { os: windows-latest, dir: windows, bin: plugin.exe }
+          - { os: ubuntu-latest, platform: linux, binary: plugin }
+          - { os: macos-latest, platform: macos, binary: plugin }
+          - { os: windows-latest, platform: windows, binary: plugin.exe }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -23,13 +34,60 @@ jobs:
         run: cargo test --all-targets
       - name: Build
         run: cargo build --release
-      - name: Assemble plugin folder
+      - name: Stage executable
         shell: bash
         run: |
-          mkdir -p dist/geodb-manager/bin/${{ matrix.dir }}
-          cp plugin.json README.md dist/geodb-manager/
-          cp target/release/${{ matrix.bin }} dist/geodb-manager/bin/${{ matrix.dir }}/
+          mkdir -p stage
+          cp "target/release/${{ matrix.binary }}" "stage/${{ matrix.binary }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: geodb-manager-${{ matrix.dir }}
-          path: dist/geodb-manager
+          name: ${{ matrix.platform }}
+          path: stage/${{ matrix.binary }}
+          if-no-files-found: error
+
+  package:
+    name: Validate and package release archives
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test package builder
+        run: python -m unittest discover -s tests -p "test_*.py"
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Build and validate all platform packages
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        shell: bash
+        run: |
+          args=(--binaries artifacts)
+          if [ -n "$RELEASE_TAG" ]; then args+=(--tag "$RELEASE_TAG"); fi
+          python scripts/package.py "${args[@]}"
+      - name: Verify package contents and hashes
+        run: |
+          python - <<'PY'
+          import hashlib, json, pathlib, zipfile
+          root = pathlib.Path("dist")
+          entry = json.loads((root / "geodb-manager.json").read_text())
+          assert set(entry["source"]) == {"linux", "macos", "windows"}
+          for platform, source in entry["source"].items():
+              package = root / f"geodb-manager-0.1.4-{platform}.rgplugin"
+              data = package.read_bytes()
+              assert hashlib.sha256(data).hexdigest() == source["sha256"]
+              with zipfile.ZipFile(package) as archive:
+                  manifest = json.loads(archive.read("plugin.json"))
+                  executable = "plugin.exe" if platform == "windows" else "plugin"
+                  assert manifest["run"] == {platform: [f"bin/{platform}/{executable}"]}
+                  assert "LICENSE" in archive.namelist()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: |
+            dist/*.rgplugin
+            dist/*.json
+          if-no-files-found: error
