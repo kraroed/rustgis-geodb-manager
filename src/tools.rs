@@ -318,7 +318,6 @@ fn convert(req: &Request) -> Result<Value> {
 mod backup_tests {
     use super::backup;
     use std::fs;
-    use std::path::Path;
 
     #[test]
     fn folder_geodatabase_backup_is_recursive() {
@@ -330,8 +329,8 @@ mod backup_tests {
 
         let destination = backup(&source).unwrap();
         assert_eq!(destination, temp.path().join("sample.gdb.bak"));
-        assert_eq!(fs::read(destination.join("a00000001.gdbtable")).unwrap(), b"table");
-        assert_eq!(fs::read(destination.join("nested").join("metadata")).unwrap(), b"metadata");
+        assert_eq!(fs::read(destination.join("a00000001.gdbtable")).unwrap(), b"table".to_vec());
+        assert_eq!(fs::read(destination.join("nested").join("metadata")).unwrap(), b"metadata".to_vec());
     }
 
     #[test]
@@ -363,6 +362,6 @@ mod backup_tests {
         assert_eq!(second.file_name().and_then(|v| v.to_str()), Some("data.bin.bak.1"));
         assert_eq!(fs::read(first).unwrap(), b"original");
         assert_eq!(fs::read(second).unwrap(), b"changed");
-        assert!(Path::new(&source).is_file());
+        assert!(source.is_file());
     }
 }
