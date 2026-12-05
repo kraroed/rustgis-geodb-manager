@@ -37,10 +37,7 @@ standard QGIS install; no `PATH` changes are needed.
 
 ## Install from a release
 
-Push a tag matching the version in `plugin.json` (for example `git tag v0.1.2 && git push
---tags`), or publish a release with that tag on GitHub. The build workflow then publishes/attaches `geodb-manager-<version>.rgplugin` on the repo's
-Releases page, built for Linux, macOS (Apple silicon) and Windows. Install it from RustGIS's
-Plugin Manager. The release job refuses to run if the tag and `plugin.json` version differ.
+Run `python scripts/package.py` to build and package the current platform locally. A release tag matching `plugin.json` (for example `v0.1.4`) triggers cross-platform CI, package validation, and a release containing one installable `.rgplugin` per platform plus a registry JSON entry. Each archive contains only its platform executable, `plugin.json`, and `LICENSE`; executable permissions are preserved. The workflow refuses mismatched tags, missing platform binaries, and invalid package layouts. Install the matching archive from RustGIS's Plugin Manager using **Install From File**.
 
 ## Build and try it
 
