@@ -18,7 +18,7 @@ class PackageTests(unittest.TestCase):
         manifest.update(id="my-plugin", version="0.1.0")
         manifest_path.write_text(json.dumps(manifest))
         cargo = self.root / "Cargo.toml"
-        cargo.write_text(re.sub(r'(?m)^version = "[^"]+"
+        cargo.write_text(cargo.read_text().replace('version = "0.1.5"', 'version = "0.1.0"', 1))
         self.binaries = self.root / "binaries"
         for platform, executable in PACKAGE.PLATFORMS.items():
             path = self.binaries / platform / executable
