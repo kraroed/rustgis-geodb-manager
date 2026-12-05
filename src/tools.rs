@@ -50,14 +50,14 @@ fn backup(path: &Path) -> Result<PathBuf> {
         Ok(path.with_file_name(name))
     }
 
-    fn copy_directory(source: &Path, destination: &Path) -> Result<()> {
-        fs::create_dir(destination)?;
+    fn copy_directory_contents(source: &Path, destination: &Path) -> Result<()> {
         for entry in fs::read_dir(source)? {
             let entry = entry?;
             let kind = entry.file_type()?;
             let target = destination.join(entry.file_name());
             if kind.is_dir() {
-                copy_directory(&entry.path(), &target)?;
+                fs::create_dir(&target)?;
+                copy_directory_contents(&entry.path(), &target)?;
             } else if kind.is_file() {
                 fs::copy(entry.path(), target)?;
             } else {
@@ -71,7 +71,12 @@ fn backup(path: &Path) -> Result<PathBuf> {
         for index in 0..10_000 {
             let dest = candidate(path, index)?;
             if dest.exists() { continue; }
-            match copy_directory(path, &dest) {
+            match fs::create_dir(&dest) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+            match copy_directory_contents(path, &dest) {
                 Ok(()) => return Ok(dest),
                 Err(error) => {
                     let _ = fs::remove_dir_all(&dest);
@@ -111,17 +116,23 @@ fn backup(path: &Path) -> Result<PathBuf> {
         for index in 0..10_000 {
             let dest = candidate(path, index)?;
             if dest.exists() { continue; }
-            fs::create_dir(&dest)?;
+            match fs::create_dir(&dest) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
             let result = (|| -> Result<()> {
                 let mut copied = false;
+                let prefix = format!("{stem}.");
                 for entry in fs::read_dir(parent)? {
                     let entry = entry?;
+                    let file_name = entry.file_name();
                     if entry.file_type()?.is_file()
-                        && entry.path().file_stem().and_then(|v| v.to_str())
-                            .is_some_and(|value| value.eq_ignore_ascii_case(stem))
+                        && file_name.to_string_lossy().to_ascii_lowercase()
+                            .starts_with(&prefix.to_ascii_lowercase())
                     {
-                        fs::copy(entry.path(), dest.join(entry.file_name()))?;
-                        copied |= entry.path() == path;
+                        fs::copy(entry.path(), dest.join(&file_name))?;
+                        copied |= Some(file_name) == path.file_name();
                     }
                 }
                 if !copied { bail!("Shapefile '{}' was not included in its backup", path.display()); }
