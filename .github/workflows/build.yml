@@ -75,7 +75,8 @@ jobs:
           entry = json.loads((root / "geodb-manager.json").read_text())
           assert set(entry["source"]) == {"linux", "macos", "windows"}
           for platform, source in entry["source"].items():
-              package = root / f"geodb-manager-0.1.4-{platform}.rgplugin"
+              version = json.loads(pathlib.Path("plugin.json").read_text())["version"]
+              package = root / f"geodb-manager-{version}-{platform}.rgplugin"
               data = package.read_bytes()
               assert hashlib.sha256(data).hexdigest() == source["sha256"]
               with zipfile.ZipFile(package) as archive:
