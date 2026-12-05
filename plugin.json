@@ -1,7 +1,7 @@
 {
   "id": "geodb-manager",
   "name": "Geodatabase Manager",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Browse, edit and convert geodatabases: GeoPackage natively, and every other GDAL format (File Geodatabase, Shapefile, GeoParquet, FlatGeobuf...) through GDAL.",
   "author": "kraroed",
   "license": "MIT",
@@ -9,91 +9,293 @@
   "minRustgisVersion": "0.3.0",
   "runtime": "process",
   "run": {
-    "windows": ["bin/windows/plugin.exe"],
-    "macos": ["bin/macos/plugin"],
-    "linux": ["bin/linux/plugin"]
+    "windows": [
+      "bin/windows/plugin.exe"
+    ],
+    "macos": [
+      "bin/macos/plugin"
+    ],
+    "linux": [
+      "bin/linux/plugin"
+    ]
   },
-  "permissions": ["edit", "files"],
+  "permissions": [
+    "edit",
+    "files"
+  ],
   "commands": [
-    { "id": "status", "label": "Backend\nStatus", "help": "Show which geodatabase backends are available." }
+    {
+      "id": "status",
+      "label": "Backend\nStatus",
+      "help": "Show which geodatabase backends are available."
+    }
   ],
   "tools": [
     {
-      "id": "inspect", "name": "Inspect Geodatabase", "toolbox": "Geodatabase",
+      "id": "inspect",
+      "name": "Inspect Geodatabase",
+      "toolbox": "Geodatabase",
       "summary": "Lists the layers, tables and fields of a geodatabase.",
       "params": [
-        { "name": "path", "label": "Geodatabase path (file or folder)", "kind": "text", "required": true }
+        {
+          "name": "path",
+          "label": "Geodatabase path (file or folder)",
+          "kind": "text",
+          "required": true
+        }
       ]
     },
     {
-      "id": "load-layer", "name": "Load Layer from Geodatabase", "toolbox": "Geodatabase",
+      "id": "load-layer",
+      "name": "Load Layer from Geodatabase",
+      "toolbox": "Geodatabase",
       "summary": "Reads one layer into the map.",
       "params": [
-        { "name": "path", "label": "Geodatabase path", "kind": "text", "required": true },
-        { "name": "layer", "label": "Layer or table name", "kind": "text", "required": true }
+        {
+          "name": "path",
+          "label": "Geodatabase path",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "layer",
+          "label": "Layer or table name",
+          "kind": "text",
+          "required": true
+        }
       ]
     },
     {
-      "id": "write-layer", "name": "Write Layer to Geodatabase", "toolbox": "Geodatabase",
+      "id": "write-layer",
+      "name": "Write Layer to Geodatabase",
+      "toolbox": "Geodatabase",
       "summary": "Writes a map layer (selected features only, if a selection exists) into a geodatabase.",
       "params": [
-        { "name": "input", "label": "Layer to write", "kind": "vectorLayer", "required": true },
-        { "name": "path", "label": "Geodatabase path", "kind": "text", "required": true },
-        { "name": "table", "label": "Target layer name", "kind": "text", "required": true },
-        { "name": "mode", "label": "If the target exists", "kind": "choice", "choices": ["create", "append", "replace"], "default": "create" },
-        { "name": "confirm", "label": "Confirm replace (a .bak copy is made first)", "kind": "bool", "default": false }
+        {
+          "name": "input",
+          "label": "Layer to write",
+          "kind": "vectorLayer",
+          "required": true
+        },
+        {
+          "name": "path",
+          "label": "Geodatabase path",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "table",
+          "label": "Target layer name",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "mode",
+          "label": "If the target exists",
+          "kind": "choice",
+          "choices": [
+            "create",
+            "append",
+            "replace"
+          ],
+          "default": "create"
+        },
+        {
+          "name": "confirm",
+          "label": "Confirm replace (a .bak copy is made first)",
+          "kind": "bool",
+          "default": false
+        }
       ]
     },
     {
-      "id": "add-field", "name": "Add Field", "toolbox": "Geodatabase",
+      "id": "add-field",
+      "name": "Add Field",
+      "toolbox": "Geodatabase",
       "summary": "Adds a field to a table.",
       "params": [
-        { "name": "path", "label": "Geodatabase path", "kind": "text", "required": true },
-        { "name": "table", "label": "Layer or table", "kind": "text", "required": true },
-        { "name": "field", "label": "New field name", "kind": "text", "required": true },
-        { "name": "type", "label": "Type", "kind": "choice", "choices": ["text", "integer", "real"], "default": "text" }
+        {
+          "name": "path",
+          "label": "Geodatabase path",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "table",
+          "label": "Layer or table",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "field",
+          "label": "New field name",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "type",
+          "label": "Type",
+          "kind": "choice",
+          "choices": [
+            "text",
+            "integer",
+            "real"
+          ],
+          "default": "text"
+        }
       ]
     },
     {
-      "id": "rename-field", "name": "Rename Field", "toolbox": "Geodatabase",
+      "id": "rename-field",
+      "name": "Rename Field",
+      "toolbox": "Geodatabase",
       "summary": "Renames a field (never the geometry or key column).",
       "params": [
-        { "name": "path", "label": "Geodatabase path", "kind": "text", "required": true },
-        { "name": "table", "label": "Layer or table", "kind": "text", "required": true },
-        { "name": "field", "label": "Field", "kind": "text", "required": true },
-        { "name": "new_name", "label": "New name", "kind": "text", "required": true }
+        {
+          "name": "path",
+          "label": "Geodatabase path",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "table",
+          "label": "Layer or table",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "field",
+          "label": "Field",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "new_name",
+          "label": "New name",
+          "kind": "text",
+          "required": true
+        }
       ]
     },
     {
-      "id": "drop-field", "name": "Drop Field", "toolbox": "Geodatabase",
+      "id": "drop-field",
+      "name": "Drop Field",
+      "toolbox": "Geodatabase",
       "summary": "Deletes a field (never the geometry or key column).",
       "params": [
-        { "name": "path", "label": "Geodatabase path", "kind": "text", "required": true },
-        { "name": "table", "label": "Layer or table", "kind": "text", "required": true },
-        { "name": "field", "label": "Field", "kind": "text", "required": true },
-        { "name": "confirm", "label": "Confirm delete (a .bak copy is made first)", "kind": "bool", "default": false }
+        {
+          "name": "path",
+          "label": "Geodatabase path",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "table",
+          "label": "Layer or table",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "field",
+          "label": "Field",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "confirm",
+          "label": "Confirm delete (a .bak copy is made first)",
+          "kind": "bool",
+          "default": false
+        }
       ]
     },
     {
-      "id": "convert", "name": "Convert Layer", "toolbox": "Geodatabase",
-      "summary": "Copies a layer from one geodatabase or format to another.",
+      "id": "convert",
+      "name": "Convert Layer",
+      "toolbox": "Geodatabase",
+      "summary": "Copies a layer from one geodatabase or format to another, keeping field types and the source coordinate system.",
       "params": [
-        { "name": "path", "label": "Source path", "kind": "text", "required": true },
-        { "name": "layer", "label": "Source layer", "kind": "text", "required": true },
-        { "name": "out_path", "label": "Target path (.gpkg, .shp, .gdb, .fgb, .parquet, .geojson)", "kind": "text", "required": true },
-        { "name": "out_table", "label": "Target layer name (blank = same)", "kind": "text", "required": false },
-        { "name": "mode", "label": "If the target exists", "kind": "choice", "choices": ["create", "append", "replace"], "default": "create" },
-        { "name": "confirm", "label": "Confirm replace (a .bak copy is made first)", "kind": "bool", "default": false }
+        {
+          "name": "path",
+          "label": "Source path",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "layer",
+          "label": "Source layer",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "out_path",
+          "label": "Target path (.gpkg, .shp, .gdb, .fgb, .parquet, .geojson)",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "out_table",
+          "label": "Target layer name (blank = same)",
+          "kind": "text",
+          "required": false
+        },
+        {
+          "name": "mode",
+          "label": "If the target exists",
+          "kind": "choice",
+          "choices": [
+            "create",
+            "append",
+            "replace"
+          ],
+          "default": "create"
+        },
+        {
+          "name": "keep_int64",
+          "label": "File Geodatabase only: keep 64-bit integers (needs ArcGIS Pro 3.2+)",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "confirm",
+          "label": "Confirm replace (a .bak copy is made first)",
+          "kind": "bool",
+          "default": false
+        }
       ]
     }
   ],
   "tab": {
     "label": "Geodatabase",
     "groups": [
-      { "label": "Browse", "items": ["tool:inspect", "tool:load-layer"] },
-      { "label": "Edit", "items": ["tool:write-layer", "tool:add-field", "tool:rename-field", "tool:drop-field"] },
-      { "label": "Convert", "items": ["tool:convert"] },
-      { "label": "Plugin", "items": ["status"] }
+      {
+        "label": "Browse",
+        "items": [
+          "tool:inspect",
+          "tool:load-layer"
+        ]
+      },
+      {
+        "label": "Edit",
+        "items": [
+          "tool:write-layer",
+          "tool:add-field",
+          "tool:rename-field",
+          "tool:drop-field"
+        ]
+      },
+      {
+        "label": "Convert",
+        "items": [
+          "tool:convert"
+        ]
+      },
+      {
+        "label": "Plugin",
+        "items": [
+          "status"
+        ]
+      }
     ]
   }
 }

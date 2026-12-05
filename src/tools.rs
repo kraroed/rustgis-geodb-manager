@@ -164,8 +164,8 @@ fn drop_field(req: &Request) -> Result<Value> {
     Ok(output(vec![], msgs))
 }
 
-/// Copies a layer between geodatabases/formats. Goes through GeoJSON, so it is meant
-/// for small to medium layers and does not preserve exact field types (see README).
+/// Copies a layer between geodatabases/formats with one ogr2ogr call, which keeps field
+/// types and the source coordinate system.
 fn convert(req: &Request) -> Result<Value> {
     let src = existing(req, "path")?;
     let layer = req.text("layer")?;
@@ -184,8 +184,7 @@ fn convert(req: &Request) -> Result<Value> {
             msgs.extend(backup_note(backup(&dest)?));
         }
     }
-    let fc = backend::open(&src).load_geojson(&src, &layer)?;
-    let report = backend::open(&dest).write_geojson(&dest, &table, &fc, mode)?;
+    let report = backend::gdal_cli::copy_layer(&src, &layer, &dest, &table, mode, req.flag("keep_int64"))?;
     msgs.push(format!(
         "Copied {} feature(s) from {layer} to {table} in {}",
         report.features,

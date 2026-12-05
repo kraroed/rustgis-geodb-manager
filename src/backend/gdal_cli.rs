@@ -98,9 +98,25 @@ fn candidates(tool: &str) -> Vec<PathBuf> {
     out
 }
 
-/// Runs a GDAL tool, trying each candidate install in turn. Returns stdout and the
-/// executable that worked.
-fn run_gdal_with(tool: &str, build: impl Fn(&mut Command)) -> Result<(Vec<u8>, PathBuf)> {
+struct Run {
+    stdout: Vec<u8>,
+    stderr: String,
+    exe: PathBuf,
+}
+
+/// GDAL warnings from a run that still succeeded (type changes and the like), for the user.
+fn warnings(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("Warning"))
+        .map(|l| format!("GDAL: {l}"))
+        .take(6)
+        .collect()
+}
+
+/// Runs a GDAL tool, trying each candidate install in turn.
+fn run_gdal_with(tool: &str, build: impl Fn(&mut Command)) -> Result<Run> {
     let mut proj_broken: Vec<PathBuf> = Vec::new();
     let mut other: Option<String> = None;
 
@@ -110,7 +126,10 @@ fn run_gdal_with(tool: &str, build: impl Fn(&mut Command)) -> Result<(Vec<u8>, P
         match cmd.output() {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => other = Some(format!("{}: {e}", exe.display())),
-            Ok(out) if out.status.success() => return Ok((out.stdout, exe)),
+            Ok(out) if out.status.success() => {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Ok(Run { stdout: out.stdout, stderr, exe });
+            }
             Ok(out) => {
                 let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
                 if stderr.contains(PROJ_MISMATCH) {
@@ -142,7 +161,7 @@ fn run_gdal_with(tool: &str, build: impl Fn(&mut Command)) -> Result<(Vec<u8>, P
 }
 
 fn run_gdal(tool: &str, build: impl Fn(&mut Command)) -> Result<Vec<u8>> {
-    run_gdal_with(tool, build).map(|(out, _)| out)
+    run_gdal_with(tool, build).map(|r| r.stdout)
 }
 
 /// Checks that GDAL runs and can reproject (so PROJ is healthy). Returns a one-line
@@ -154,9 +173,10 @@ pub fn probe() -> Result<String> {
     )?;
     tmp.flush()?;
     let src = tmp.path().to_path_buf();
-    let (_, exe) = run_gdal_with("ogr2ogr", |c| {
+    let exe = run_gdal_with("ogr2ogr", |c| {
         c.args(["-f", "GeoJSON", "-t_srs", "EPSG:4326", "/vsistdout/"]).arg(&src);
-    })?;
+    })?
+    .exe;
 
     let dir = exe.parent().filter(|d| !d.as_os_str().is_empty());
     let sibling = match dir {
@@ -231,6 +251,82 @@ fn driver_for(path: &Path) -> Result<&'static str> {
     })
 }
 
+/// Copies one layer between datasets with a single ogr2ogr call, so field types and the
+/// source coordinate system are kept (unlike the GeoJSON route) and nothing is held in memory.
+pub fn copy_layer(
+    src: &Path,
+    layer: &str,
+    dest: &Path,
+    table: &str,
+    mode: WriteMode,
+    keep_int64: bool,
+) -> Result<WriteReport> {
+    let driver = driver_for(dest)?;
+    let info = GdalCli.list_layers(src)?.into_iter().find(|l| l.name == layer);
+    let mut notes = Vec::new();
+    let mut select: Option<String> = None;
+
+    // File Geodatabases reserve SHAPE for the geometry: rename a clashing attribute.
+    if driver == "OpenFileGDB" {
+        if let Some(info) = &info {
+            if let Some(clash) = info.fields.iter().find(|f| f.name.eq_ignore_ascii_case("shape")) {
+                let mut new = format!("{}_src", clash.name);
+                while info.fields.iter().any(|f| f.name.eq_ignore_ascii_case(&new)) {
+                    new.push('_');
+                }
+                let cols: Vec<String> = info
+                    .fields
+                    .iter()
+                    .map(|f| {
+                        if f.name == clash.name {
+                            format!("{} AS {}", quote_ident(&f.name), quote_ident(&new))
+                        } else {
+                            quote_ident(&f.name)
+                        }
+                    })
+                    .collect();
+                select = Some(format!("SELECT {} FROM {}", cols.join(", "), quote_ident(layer)));
+                notes.push(format!(
+                    "Renamed field {} to {new}: File Geodatabases reserve SHAPE for the geometry.",
+                    clash.name
+                ));
+            }
+        }
+    }
+
+    let exists = dest.exists();
+    let run = run_gdal_with("ogr2ogr", |c| {
+        c.args(["-f", driver]);
+        if exists {
+            c.arg("-update");
+        }
+        match mode {
+            WriteMode::Append => {
+                c.arg("-append");
+            }
+            WriteMode::Replace => {
+                c.arg("-overwrite");
+            }
+            WriteMode::Create => {}
+        }
+        if keep_int64 && driver == "OpenFileGDB" {
+            c.args(["-lco", "TARGET_ARCGIS_VERSION=ARCGIS_PRO_3_2_OR_LATER"]);
+        }
+        c.arg("-nln").arg(table).arg(dest).arg(src);
+        match &select {
+            Some(sql) => {
+                c.arg("-sql").arg(sql);
+            }
+            None => {
+                c.arg(layer);
+            }
+        }
+    })?;
+    notes.extend(warnings(&run.stderr));
+    let features = info.and_then(|i| i.features).unwrap_or(0) as usize;
+    Ok(WriteReport { features, notes })
+}
+
 impl GdalCli {
     fn sql(&self, path: &Path, statement: &str) -> Result<()> {
         run_gdal("ogrinfo", |c| {
@@ -296,7 +392,7 @@ impl Backend for GdalCli {
         let src = tmp.path().to_path_buf();
         let exists = path.exists();
 
-        run_gdal("ogr2ogr", |c| {
+        let run = run_gdal_with("ogr2ogr", |c| {
             c.args(["-f", driver]);
             if exists {
                 c.arg("-update");
@@ -312,6 +408,7 @@ impl Backend for GdalCli {
             }
             c.arg("-nln").arg(table).arg(path).arg(&src);
         })?;
+        notes.extend(warnings(&run.stderr));
         let features = fc.get("features").and_then(Value::as_array).map_or(0, Vec::len);
         Ok(WriteReport { features, notes })
     }
