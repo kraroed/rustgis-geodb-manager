@@ -54,6 +54,13 @@ For a distributable `.rgplugin`, reuse the packaging scripts from
 `opengeos/rustgis-rust-process-plugin-template` (per-platform builds, zip layout). Check that
 the `run` paths in `plugin.json` match what its packaging produces.
 
+## Tests
+
+`cargo test` runs unit tests and end-to-end tests that drive the built binary over the plugin
+protocol against throwaway GeoPackages. Tests that need GDAL skip themselves when it is not
+installed; set `REQUIRE_GDAL=1` to make a missing GDAL a failure (CI does this on Linux and
+macOS). The File Geodatabase test reproduces the SHAPE/OBJECTID clashes found on real data.
+
 ## Status
 
 Builds on Linux, macOS and Windows in CI. Tested by hand on Windows with GeoPackage (Inspect,

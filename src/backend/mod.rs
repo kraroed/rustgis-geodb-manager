@@ -99,3 +99,30 @@ pub fn validate_name(kind: &str, name: &str) -> Result<()> {
 pub fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identifiers_are_quoted_and_inner_quotes_doubled() {
+        assert_eq!(quote_ident("plain"), "\"plain\"");
+        assert_eq!(quote_ident("a\"b"), "\"a\"\"b\"");
+    }
+
+    #[test]
+    fn empty_or_control_character_names_are_rejected() {
+        assert!(validate_name("field", "").is_err());
+        assert!(validate_name("field", "   ").is_err());
+        assert!(validate_name("field", "a\nb").is_err());
+        assert!(validate_name("field", "owner name").is_ok());
+    }
+
+    #[test]
+    fn field_types_and_modes_parse() {
+        assert_eq!(FieldType::parse(" Integer ").unwrap(), FieldType::Integer);
+        assert!(FieldType::parse("blob").is_err());
+        assert_eq!(WriteMode::parse("REPLACE").unwrap(), WriteMode::Replace);
+        assert!(WriteMode::parse("merge").is_err());
+    }
+}

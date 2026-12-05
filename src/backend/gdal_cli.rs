@@ -469,3 +469,57 @@ impl Backend for GdalCli {
         self.sql(path, &format!("ALTER TABLE {} DROP COLUMN {}", quote_ident(table), quote_ident(field)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn collection(props: Value) -> Value {
+        json!({ "type": "FeatureCollection", "features": [
+            { "type": "Feature", "properties": props, "geometry": null } ] })
+    }
+
+    #[test]
+    fn shape_attribute_is_renamed_in_any_case() {
+        let (out, notes) = avoid_reserved_names(&collection(json!({ "Shape": 1, "name": "a" })));
+        let props = &out["features"][0]["properties"];
+        assert!(props.get("Shape").is_none());
+        assert_eq!(props["Shape_src"], 1);
+        assert_eq!(props["name"], "a");
+        assert_eq!(notes.len(), 1);
+    }
+
+    #[test]
+    fn replacement_name_avoids_existing_fields() {
+        let (out, _) = avoid_reserved_names(&collection(json!({ "SHAPE": 1, "SHAPE_src": 2 })));
+        let props = &out["features"][0]["properties"];
+        assert_eq!(props["SHAPE_src"], 2, "must not overwrite an existing field");
+        assert_eq!(props["SHAPE_src_"], 1);
+    }
+
+    #[test]
+    fn clean_data_is_left_alone() {
+        let input = collection(json!({ "name": "a", "height": 2 }));
+        let (out, notes) = avoid_reserved_names(&input);
+        assert_eq!(out, input);
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn qgis_folders_sort_by_version_number() {
+        let nine = version_key(Path::new("QGIS 3.9"));
+        let forty_four = version_key(Path::new("QGIS 3.44.12"));
+        assert_eq!(forty_four, vec![3, 44, 12]);
+        assert!(nine < forty_four);
+    }
+
+    #[test]
+    fn only_warning_lines_are_reported() {
+        let stderr = "Warning 1: Field A of type Integer64 will be written as a Float64.\n\
+                      ERROR 1: something else\n  Warning 6: Normalized field name\n";
+        let w = warnings(stderr);
+        assert_eq!(w.len(), 2);
+        assert!(w[0].starts_with("GDAL: Warning 1"));
+    }
+}
