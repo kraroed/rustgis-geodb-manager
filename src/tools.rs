@@ -99,12 +99,16 @@ fn backup(path: &Path) -> Result<PathBuf> {
             if dest.exists() { continue; }
             // VACUUM INTO takes a consistent SQLite snapshot, including committed WAL data.
             // It refuses to overwrite an existing destination.
-            match source.execute("VACUUM INTO ?1", [dest.to_string_lossy().as_ref()]) {
+            let dest_sql = dest.to_str()
+                .ok_or_else(|| anyhow::anyhow!("GeoPackage backup path is not valid UTF-8: '{}'", dest.display()))?;
+            match source.execute("VACUUM INTO ?1", [dest_sql]) {
                 Ok(_) => return Ok(dest),
-                Err(error) => {
-                    let _ = fs::remove_file(&dest);
-                    return Err(error.into());
+                Err(error) if error.to_string().to_ascii_lowercase().contains("already exists") => {
+                    // Another process may have claimed this name after the existence check.
+                    // Never remove a path we did not create; try the next recovery-point name.
+                    continue;
                 }
+                Err(error) => return Err(error.into()),
             }
         }
         bail!("could not find an unused backup name for '{}'", path.display());
