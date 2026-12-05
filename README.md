@@ -67,8 +67,8 @@ GeoParquet and FlatGeobuf through the GDAL path, and the GDAL auto-detection on 
   are kept and large layers are not held in memory. GDAL warnings about type changes are shown
   in the result. Write Layer (from a map layer) still goes through GeoJSON.
 
-- File Geodatabase output: an attribute named SHAPE (any case) is renamed `<name>_src`, because
-  the format reserves that name for the geometry. GDAL also warns that Integer64 fields are
+- File Geodatabase output: attributes named SHAPE or OBJECTID (any case) are renamed
+  `<name>_src`, because the format reserves those names for the geometry and row id. GDAL also warns that Integer64 fields are
   written as Float64 unless the target is ArcGIS Pro 3.2+.
 - GeoPackage: RustGIS reads files in place, so reload a layer after editing its schema. The
   `gpkg_data_columns` metadata table is not updated on rename/drop.

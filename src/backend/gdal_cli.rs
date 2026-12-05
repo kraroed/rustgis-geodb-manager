@@ -251,6 +251,9 @@ fn driver_for(path: &Path) -> Result<&'static str> {
     })
 }
 
+/// Names a File Geodatabase reserves: the geometry column and the row id column.
+const GDB_RESERVED: [&str; 2] = ["SHAPE", "OBJECTID"];
+
 /// Copies one layer between datasets with a single ogr2ogr call, so field types and the
 /// source coordinate system are kept (unlike the GeoJSON route) and nothing is held in memory.
 pub fn copy_layer(
@@ -266,62 +269,90 @@ pub fn copy_layer(
     let mut notes = Vec::new();
     let mut select: Option<String> = None;
 
-    // File Geodatabases reserve SHAPE for the geometry: rename a clashing attribute.
+    // A File Geodatabase reserves SHAPE and OBJECTID. Data that came from Esri tools often has
+    // attributes with those names (OBJECTID usually differs from the source row id), which makes
+    // GDAL fail. Keep the data, rename the attribute.
     if driver == "OpenFileGDB" {
         if let Some(info) = &info {
-            if let Some(clash) = info.fields.iter().find(|f| f.name.eq_ignore_ascii_case("shape")) {
-                let mut new = format!("{}_src", clash.name);
-                while info.fields.iter().any(|f| f.name.eq_ignore_ascii_case(&new)) {
-                    new.push('_');
+            let mut renamed: Vec<(String, String)> = Vec::new();
+            for f in &info.fields {
+                if GDB_RESERVED.iter().any(|r| f.name.eq_ignore_ascii_case(r)) {
+                    let mut new = format!("{}_src", f.name);
+                    while info.fields.iter().any(|x| x.name.eq_ignore_ascii_case(&new))
+                        || renamed.iter().any(|(_, n)| n.eq_ignore_ascii_case(&new))
+                    {
+                        new.push('_');
+                    }
+                    renamed.push((f.name.clone(), new));
                 }
+            }
+            if !renamed.is_empty() {
                 let cols: Vec<String> = info
                     .fields
                     .iter()
-                    .map(|f| {
-                        if f.name == clash.name {
-                            format!("{} AS {}", quote_ident(&f.name), quote_ident(&new))
-                        } else {
-                            quote_ident(&f.name)
-                        }
+                    .map(|f| match renamed.iter().find(|(old, _)| *old == f.name) {
+                        Some((old, new)) => format!("{} AS {}", quote_ident(old), quote_ident(new)),
+                        None => quote_ident(&f.name),
                     })
                     .collect();
                 select = Some(format!("SELECT {} FROM {}", cols.join(", "), quote_ident(layer)));
-                notes.push(format!(
-                    "Renamed field {} to {new}: File Geodatabases reserve SHAPE for the geometry.",
-                    clash.name
-                ));
+                for (old, new) in &renamed {
+                    notes.push(format!(
+                        "Renamed field {old} to {new}: File Geodatabases reserve SHAPE (geometry) and OBJECTID (row id)."
+                    ));
+                }
             }
         }
     }
 
-    let exists = dest.exists();
-    let run = run_gdal_with("ogr2ogr", |c| {
-        c.args(["-f", driver]);
-        if exists {
-            c.arg("-update");
-        }
-        match mode {
-            WriteMode::Append => {
-                c.arg("-append");
+    let attempt = |no_arrow: bool| {
+        // After a failed first try the target layer may exist half-written; a retry in
+        // "create" mode may therefore overwrite it (it did not exist before, or try 1 would
+        // have refused with "already exists").
+        let effective = if no_arrow && mode == WriteMode::Create { WriteMode::Replace } else { mode };
+        let exists = dest.exists();
+        run_gdal_with("ogr2ogr", |c| {
+            if no_arrow {
+                c.args(["--config", "OGR2OGR_USE_ARROW_API", "NO"]);
             }
-            WriteMode::Replace => {
-                c.arg("-overwrite");
+            c.args(["-f", driver]);
+            if exists {
+                c.arg("-update");
             }
-            WriteMode::Create => {}
-        }
-        if keep_int64 && driver == "OpenFileGDB" {
-            c.args(["-lco", "TARGET_ARCGIS_VERSION=ARCGIS_PRO_3_2_OR_LATER"]);
-        }
-        c.arg("-nln").arg(table).arg(dest).arg(src);
-        match &select {
-            Some(sql) => {
-                c.arg("-sql").arg(sql);
+            match effective {
+                WriteMode::Append => {
+                    c.arg("-append");
+                }
+                WriteMode::Replace => {
+                    c.arg("-overwrite");
+                }
+                WriteMode::Create => {}
             }
-            None => {
-                c.arg(layer);
+            if keep_int64 && driver == "OpenFileGDB" {
+                c.args(["-lco", "TARGET_ARCGIS_VERSION=ARCGIS_PRO_3_2_OR_LATER"]);
             }
+            c.arg("-nln").arg(table).arg(dest).arg(src);
+            match &select {
+                Some(sql) => {
+                    c.arg("-sql").arg(sql);
+                }
+                None => {
+                    c.arg(layer);
+                }
+            }
+        })
+    };
+
+    let run = match attempt(false) {
+        // Fallback for row-id/field clashes this plugin does not know about: GDAL's older,
+        // slower row-by-row path is more forgiving. Not retried when appending, because a
+        // half-finished first try could leave partial rows behind.
+        Err(e) if mode != WriteMode::Append && format!("{e:#}").contains("WriteArrowBatch") => {
+            notes.push("GDAL's fast copy path failed, so the layer was copied row by row.".into());
+            attempt(true)?
         }
-    })?;
+        other => other?,
+    };
     notes.extend(warnings(&run.stderr));
     let features = info.and_then(|i| i.features).unwrap_or(0) as usize;
     Ok(WriteReport { features, notes })
