@@ -6,9 +6,10 @@
 //! is on PATH, then well-known install folders (QGIS, OSGeo4W, Homebrew). A GDAL copy whose
 //! PROJ database is broken (a known OSGeo4W problem) is skipped in favour of the next one.
 
-use super::{quote_ident, Backend, FieldInfo, FieldType, LayerInfo, WriteMode};
+use super::{quote_ident, Backend, FieldInfo, FieldType, LayerInfo, WriteMode, WriteReport};
 use anyhow::{bail, Result};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -173,6 +174,50 @@ pub fn probe() -> Result<String> {
     Ok(format!("{version} ({place})"))
 }
 
+/// File Geodatabases reserve the field name SHAPE (any case) for the geometry. A layer that
+/// already has an attribute with that name (common in data that came from Esri tools) makes
+/// ogr2ogr fail with "Field SHAPE already exists", so rename that attribute on the way in.
+fn avoid_reserved_names(fc: &Value) -> (Value, Vec<String>) {
+    let mut out = fc.clone();
+    let mut notes = Vec::new();
+    let Some(features) = out.get_mut("features").and_then(Value::as_array_mut) else {
+        return (out, notes);
+    };
+
+    let mut keys: BTreeSet<String> = BTreeSet::new();
+    for f in features.iter() {
+        if let Some(p) = f.get("properties").and_then(Value::as_object) {
+            keys.extend(p.keys().cloned());
+        }
+    }
+    let mut renames: Vec<(String, String)> = Vec::new();
+    for k in keys.iter().filter(|k| k.eq_ignore_ascii_case("shape")) {
+        let mut new = format!("{k}_src");
+        while keys.iter().any(|x| x.eq_ignore_ascii_case(&new)) {
+            new.push('_');
+        }
+        renames.push((k.clone(), new));
+    }
+    if renames.is_empty() {
+        return (out, notes);
+    }
+    for f in features.iter_mut() {
+        if let Some(p) = f.get_mut("properties").and_then(Value::as_object_mut) {
+            for (old, new) in &renames {
+                if let Some(v) = p.remove(old) {
+                    p.insert(new.clone(), v);
+                }
+            }
+        }
+    }
+    for (old, new) in renames {
+        notes.push(format!(
+            "Renamed field {old} to {new}: File Geodatabases reserve SHAPE for the geometry."
+        ));
+    }
+    (out, notes)
+}
+
 fn driver_for(path: &Path) -> Result<&'static str> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     Ok(match ext.as_str() {
@@ -234,8 +279,18 @@ impl Backend for GdalCli {
         Ok(serde_json::from_slice(&out)?)
     }
 
-    fn write_geojson(&self, path: &Path, table: &str, fc: &Value, mode: WriteMode) -> Result<usize> {
+    fn write_geojson(&self, path: &Path, table: &str, fc: &Value, mode: WriteMode) -> Result<WriteReport> {
         let driver = driver_for(path)?;
+        let mut notes = Vec::new();
+        let fixed;
+        let fc: &Value = if driver == "OpenFileGDB" {
+            let (v, n) = avoid_reserved_names(fc);
+            notes = n;
+            fixed = v;
+            &fixed
+        } else {
+            fc
+        };
         let tmp = tempfile::Builder::new().suffix(".geojson").tempfile()?;
         serde_json::to_writer(tmp.as_file(), fc)?;
         let src = tmp.path().to_path_buf();
@@ -257,7 +312,8 @@ impl Backend for GdalCli {
             }
             c.arg("-nln").arg(table).arg(path).arg(&src);
         })?;
-        Ok(fc.get("features").and_then(Value::as_array).map_or(0, Vec::len))
+        let features = fc.get("features").and_then(Value::as_array).map_or(0, Vec::len);
+        Ok(WriteReport { features, notes })
     }
 
     fn add_field(&self, path: &Path, table: &str, field: &str, ty: FieldType) -> Result<()> {

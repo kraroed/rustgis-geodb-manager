@@ -1,7 +1,9 @@
 //! GeoPackage backend: schema work is done natively with SQLite (in place, fast);
 //! reading and writing features is delegated to GDAL, which handles the geometry blobs.
 
-use super::{gdal_cli::GdalCli, quote_ident, Backend, FieldInfo, FieldType, LayerInfo, WriteMode};
+use super::{
+    gdal_cli::GdalCli, quote_ident, Backend, FieldInfo, FieldType, LayerInfo, WriteMode, WriteReport,
+};
 use anyhow::{bail, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
@@ -117,7 +119,7 @@ impl Backend for GeoPackage {
         self.gdal.load_geojson(path, layer)
     }
 
-    fn write_geojson(&self, path: &Path, table: &str, fc: &Value, mode: WriteMode) -> Result<usize> {
+    fn write_geojson(&self, path: &Path, table: &str, fc: &Value, mode: WriteMode) -> Result<WriteReport> {
         self.gdal.write_geojson(path, table, fc, mode)
     }
 

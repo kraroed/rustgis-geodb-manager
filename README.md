@@ -34,8 +34,8 @@ standard QGIS install; no `PATH` changes are needed.
 
 ## Install from a release
 
-Push a tag matching the version in `plugin.json` (for example `git tag v0.1.1 && git push
---tags`). The build workflow then publishes `geodb-manager-<version>.rgplugin` on the repo's
+Push a tag matching the version in `plugin.json` (for example `git tag v0.1.2 && git push
+--tags`), or publish a release with that tag on GitHub. The build workflow then publishes/attaches `geodb-manager-<version>.rgplugin` on the repo's
 Releases page, built for Linux, macOS (Apple silicon) and Windows. Install it from RustGIS's
 Plugin Manager. The release job refuses to run if the tag and `plugin.json` version differ.
 
@@ -63,6 +63,9 @@ GeoParquet and FlatGeobuf through the GDAL path, and the GDAL auto-detection on 
 
 ## Known limits and next steps
 
+- File Geodatabase output: an attribute named SHAPE (any case) is renamed `<name>_src`, because
+  the format reserves that name for the geometry. GDAL also warns that Integer64 fields are
+  written as Float64 unless the target is ArcGIS Pro 3.2+.
 - **Convert goes through GeoJSON**: fine for small/medium layers, loses exact field types,
   and holds the layer in memory. Better: call `ogr2ogr` source to target directly.
 - GeoPackage: RustGIS reads files in place, so reload a layer after editing its schema. The

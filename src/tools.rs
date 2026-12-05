@@ -124,8 +124,9 @@ fn write_layer(req: &Request) -> Result<Value> {
             msgs.extend(backup_note(backup(&path)?));
         }
     }
-    let n = backend::open(&path).write_geojson(&path, &table, fc, mode)?;
-    msgs.push(format!("Wrote {n} feature(s) to {table} in {}", path.display()));
+    let report = backend::open(&path).write_geojson(&path, &table, fc, mode)?;
+    msgs.push(format!("Wrote {} feature(s) to {table} in {}", report.features, path.display()));
+    msgs.extend(report.notes);
     Ok(output(vec![], msgs))
 }
 
@@ -184,7 +185,12 @@ fn convert(req: &Request) -> Result<Value> {
         }
     }
     let fc = backend::open(&src).load_geojson(&src, &layer)?;
-    let n = backend::open(&dest).write_geojson(&dest, &table, &fc, mode)?;
-    msgs.push(format!("Copied {n} feature(s) from {layer} to {table} in {}", dest.display()));
+    let report = backend::open(&dest).write_geojson(&dest, &table, &fc, mode)?;
+    msgs.push(format!(
+        "Copied {} feature(s) from {layer} to {table} in {}",
+        report.features,
+        dest.display()
+    ));
+    msgs.extend(report.notes);
     Ok(output(vec![], msgs))
 }

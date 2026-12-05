@@ -59,13 +59,21 @@ impl WriteMode {
     }
 }
 
+/// What a write did: how many features, plus anything the user should be told about
+/// (for example a field that had to be renamed).
+#[derive(Debug, Clone, Default)]
+pub struct WriteReport {
+    pub features: usize,
+    pub notes: Vec<String>,
+}
+
 pub trait Backend {
     fn name(&self) -> &'static str;
     fn list_layers(&self, path: &Path) -> Result<Vec<LayerInfo>>;
     /// The layer as a GeoJSON FeatureCollection in EPSG:4326.
     fn load_geojson(&self, path: &Path, layer: &str) -> Result<Value>;
-    /// Writes a FeatureCollection; returns the number of features written.
-    fn write_geojson(&self, path: &Path, table: &str, fc: &Value, mode: WriteMode) -> Result<usize>;
+    /// Writes a FeatureCollection.
+    fn write_geojson(&self, path: &Path, table: &str, fc: &Value, mode: WriteMode) -> Result<WriteReport>;
     fn add_field(&self, path: &Path, table: &str, field: &str, ty: FieldType) -> Result<()>;
     fn rename_field(&self, path: &Path, table: &str, field: &str, new_name: &str) -> Result<()>;
     fn drop_field(&self, path: &Path, table: &str, field: &str) -> Result<()>;
