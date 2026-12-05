@@ -60,13 +60,17 @@ fn feature_count(fc: &Value) -> usize {
 fn status() -> Result<Value> {
     let layers = protocol::call("host.layers", json!({}))?;
     let n = layers.as_array().map_or(0, Vec::len);
-    let gdal = backend::gdal_cli::available();
-    let text = format!(
-        "GeoPackage: native. GDAL formats: {}. The map has {n} layer(s).",
-        gdal.as_deref().unwrap_or("NOT FOUND (install GDAL and put ogrinfo/ogr2ogr on PATH)")
-    );
+    let gdal = backend::gdal_cli::probe();
+    let text = match &gdal {
+        Ok(v) => format!("GeoPackage: native. GDAL OK: {v}. The map has {n} layer(s)."),
+        Err(e) => format!("GeoPackage: native. GDAL problem: {e}"),
+    };
     protocol::call("host.notify", json!({ "text": text }))?;
-    Ok(json!({ "layers": n, "gdal": gdal, "geopackage": "native" }))
+    Ok(json!({
+        "layers": n,
+        "gdal": gdal.as_ref().ok(),
+        "gdal_error": gdal.as_ref().err().map(|e| e.to_string()),
+    }))
 }
 
 fn inspect(req: &Request) -> Result<Value> {

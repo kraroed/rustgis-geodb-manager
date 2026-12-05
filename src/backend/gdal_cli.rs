@@ -1,30 +1,176 @@
 //! Generic backend: shells out to GDAL's `ogrinfo` and `ogr2ogr`, which gives access to
 //! every format GDAL reads (File Geodatabase, Shapefile, GeoParquet, FlatGeobuf, DXF...).
 //! Needs GDAL 3.7+ for `ogrinfo -json`, and 3.6+ to write File Geodatabase (OpenFileGDB).
+//!
+//! GDAL discovery, in order: the folder in the GEODB_GDAL_BIN environment variable, whatever
+//! is on PATH, then well-known install folders (QGIS, OSGeo4W, Homebrew). A GDAL copy whose
+//! PROJ database is broken (a known OSGeo4W problem) is skipped in favour of the next one.
 
 use super::{quote_ident, Backend, FieldInfo, FieldType, LayerInfo, WriteMode};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use serde_json::Value;
-use std::path::Path;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+const ENV_BIN: &str = "GEODB_GDAL_BIN";
+const PROJ_MISMATCH: &str = "DATABASE.LAYOUT.VERSION";
 
 #[derive(Default, Clone, Copy)]
 pub struct GdalCli;
 
-/// GDAL's version line, or `None` when ogrinfo is not on PATH.
-pub fn available() -> Option<String> {
-    let out = Command::new("ogrinfo").arg("--version").output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+fn exe_name(tool: &str) -> String {
+    if cfg!(windows) {
+        format!("{tool}.exe")
+    } else {
+        tool.to_string()
+    }
 }
 
-fn run(cmd: &mut Command) -> Result<Vec<u8>> {
-    let out = cmd
-        .output()
-        .map_err(|e| anyhow!("could not run GDAL ({e}); is it installed and on PATH?"))?;
-    if !out.status.success() {
-        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+/// Folders that may contain QGIS installs, e.g. "QGIS 3.44.12".
+fn install_roots() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        vec![PathBuf::from(
+            std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into()),
+        )]
+    } else if cfg!(target_os = "macos") {
+        vec![PathBuf::from("/Applications")]
+    } else {
+        Vec::new()
     }
-    Ok(out.stdout)
+}
+
+/// "QGIS 3.44.12" -> [3, 44, 12], so versions sort numerically (3.44 after 3.9).
+fn version_key(p: &Path) -> Vec<u32> {
+    p.file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse().ok())
+        .collect()
+}
+
+fn well_known_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for root in install_roots() {
+        let Ok(rd) = std::fs::read_dir(&root) else { continue };
+        let mut found: Vec<PathBuf> = rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("QGIS"))
+            })
+            .collect();
+        found.sort_by_key(|p| version_key(p));
+        found.reverse(); // newest first
+        for p in found {
+            dirs.push(if cfg!(target_os = "macos") { p.join("Contents/MacOS/bin") } else { p.join("bin") });
+        }
+    }
+    if cfg!(windows) {
+        dirs.push(PathBuf::from("C:\\OSGeo4W\\bin"));
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            dirs.push(PathBuf::from(local).join("Programs").join("OSGeo4W").join("bin"));
+        }
+    }
+    if cfg!(target_os = "macos") {
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+    }
+    dirs
+}
+
+fn candidates(tool: &str) -> Vec<PathBuf> {
+    let exe = exe_name(tool);
+    let mut out = Vec::new();
+    if let Some(d) = std::env::var_os(ENV_BIN) {
+        out.push(PathBuf::from(d).join(&exe));
+    }
+    out.push(PathBuf::from(&exe)); // resolved through PATH
+    for d in well_known_dirs() {
+        let p = d.join(&exe);
+        if p.is_file() {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Runs a GDAL tool, trying each candidate install in turn. Returns stdout and the
+/// executable that worked.
+fn run_gdal_with(tool: &str, build: impl Fn(&mut Command)) -> Result<(Vec<u8>, PathBuf)> {
+    let mut proj_broken: Vec<PathBuf> = Vec::new();
+    let mut other: Option<String> = None;
+
+    for exe in candidates(tool) {
+        let mut cmd = Command::new(&exe);
+        build(&mut cmd);
+        match cmd.output() {
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => other = Some(format!("{}: {e}", exe.display())),
+            Ok(out) if out.status.success() => return Ok((out.stdout, exe)),
+            Ok(out) => {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                if stderr.contains(PROJ_MISMATCH) {
+                    proj_broken.push(exe);
+                } else {
+                    bail!("{stderr}");
+                }
+            }
+        }
+    }
+
+    if !proj_broken.is_empty() {
+        let list: Vec<String> = proj_broken.iter().map(|p| p.display().to_string()).collect();
+        bail!(
+            "GDAL was found but its coordinate database (PROJ) is broken: {}. This is a known \
+             problem with some OSGeo4W installs. Install QGIS (qgis.org) and this plugin will use \
+             its GDAL, or set {ENV_BIN} to the bin folder of a GDAL that works.",
+            list.join(", ")
+        );
+    }
+    if let Some(e) = other {
+        bail!("could not run GDAL: {e}");
+    }
+    bail!(
+        "GDAL was not found. Install QGIS (qgis.org) or GDAL and put its bin folder on PATH, \
+         or set {ENV_BIN} to the folder containing {}.",
+        exe_name(tool)
+    )
+}
+
+fn run_gdal(tool: &str, build: impl Fn(&mut Command)) -> Result<Vec<u8>> {
+    run_gdal_with(tool, build).map(|(out, _)| out)
+}
+
+/// Checks that GDAL runs and can reproject (so PROJ is healthy). Returns a one-line
+/// description such as "GDAL 3.10.1, released 2025/01/01 (C:\Program Files\QGIS 3.44.12\bin)".
+pub fn probe() -> Result<String> {
+    let mut tmp = tempfile::Builder::new().suffix(".geojson").tempfile()?;
+    tmp.write_all(
+        br#"{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[0,0]}}]}"#,
+    )?;
+    tmp.flush()?;
+    let src = tmp.path().to_path_buf();
+    let (_, exe) = run_gdal_with("ogr2ogr", |c| {
+        c.args(["-f", "GeoJSON", "-t_srs", "EPSG:4326", "/vsistdout/"]).arg(&src);
+    })?;
+
+    let dir = exe.parent().filter(|d| !d.as_os_str().is_empty());
+    let sibling = match dir {
+        Some(d) => d.join(exe_name("ogrinfo")),
+        None => PathBuf::from(exe_name("ogrinfo")),
+    };
+    let version = Command::new(sibling)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "GDAL (version unknown)".into());
+    let place = dir.map(|d| d.display().to_string()).unwrap_or_else(|| "PATH".into());
+    Ok(format!("{version} ({place})"))
 }
 
 fn driver_for(path: &Path) -> Result<&'static str> {
@@ -42,7 +188,9 @@ fn driver_for(path: &Path) -> Result<&'static str> {
 
 impl GdalCli {
     fn sql(&self, path: &Path, statement: &str) -> Result<()> {
-        run(Command::new("ogrinfo").arg("-update").arg(path).arg("-sql").arg(statement))?;
+        run_gdal("ogrinfo", |c| {
+            c.arg("-update").arg(path).arg("-sql").arg(statement);
+        })?;
         Ok(())
     }
 }
@@ -53,7 +201,9 @@ impl Backend for GdalCli {
     }
 
     fn list_layers(&self, path: &Path) -> Result<Vec<LayerInfo>> {
-        let out = run(Command::new("ogrinfo").args(["-json", "-so", "-al"]).arg(path))?;
+        let out = run_gdal("ogrinfo", |c| {
+            c.args(["-json", "-so", "-al"]).arg(path);
+        })?;
         let v: Value = serde_json::from_slice(&out)?;
         let layers = v["layers"].as_array().cloned().unwrap_or_default();
         Ok(layers
@@ -78,10 +228,9 @@ impl Backend for GdalCli {
     }
 
     fn load_geojson(&self, path: &Path, layer: &str) -> Result<Value> {
-        let out = run(Command::new("ogr2ogr")
-            .args(["-f", "GeoJSON", "-t_srs", "EPSG:4326", "/vsistdout/"])
-            .arg(path)
-            .arg(layer))?;
+        let out = run_gdal("ogr2ogr", |c| {
+            c.args(["-f", "GeoJSON", "-t_srs", "EPSG:4326", "/vsistdout/"]).arg(path).arg(layer);
+        })?;
         Ok(serde_json::from_slice(&out)?)
     }
 
@@ -89,23 +238,25 @@ impl Backend for GdalCli {
         let driver = driver_for(path)?;
         let tmp = tempfile::Builder::new().suffix(".geojson").tempfile()?;
         serde_json::to_writer(tmp.as_file(), fc)?;
+        let src = tmp.path().to_path_buf();
+        let exists = path.exists();
 
-        let mut cmd = Command::new("ogr2ogr");
-        cmd.args(["-f", driver]);
-        if path.exists() {
-            cmd.arg("-update");
-        }
-        match mode {
-            WriteMode::Append => {
-                cmd.arg("-append");
+        run_gdal("ogr2ogr", |c| {
+            c.args(["-f", driver]);
+            if exists {
+                c.arg("-update");
             }
-            WriteMode::Replace => {
-                cmd.arg("-overwrite");
+            match mode {
+                WriteMode::Append => {
+                    c.arg("-append");
+                }
+                WriteMode::Replace => {
+                    c.arg("-overwrite");
+                }
+                WriteMode::Create => {} // ogr2ogr refuses if the layer already exists
             }
-            WriteMode::Create => {} // ogr2ogr refuses if the layer already exists
-        }
-        cmd.arg("-nln").arg(table).arg(path).arg(tmp.path());
-        run(&mut cmd)?;
+            c.arg("-nln").arg(table).arg(path).arg(&src);
+        })?;
         Ok(fc.get("features").and_then(Value::as_array).map_or(0, Vec::len))
     }
 

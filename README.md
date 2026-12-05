@@ -23,6 +23,22 @@ Safety: names are validated and quoted before reaching SQL; the geometry and pri
 columns can never be renamed or dropped; destructive tools need a confirm box ticked and make
 a `<file>.bak` copy first (single-file databases only).
 
+## Finding GDAL
+
+The plugin looks for GDAL in this order: the folder named in the `GEODB_GDAL_BIN`
+environment variable, anything on `PATH`, then well-known install folders (QGIS under
+`Program Files` or `/Applications`, OSGeo4W, Homebrew). A GDAL copy whose PROJ database is
+broken (a known OSGeo4W problem) is skipped and the next one is tried. The **Backend Status**
+command shows which GDAL is in use, or explains what is wrong. The easiest Windows setup is a
+standard QGIS install; no `PATH` changes are needed.
+
+## Install from a release
+
+Push a tag matching the version in `plugin.json` (for example `git tag v0.1.1 && git push
+--tags`). The build workflow then publishes `geodb-manager-<version>.rgplugin` on the repo's
+Releases page, built for Linux, macOS (Apple silicon) and Windows. Install it from RustGIS's
+Plugin Manager. The release job refuses to run if the tag and `plugin.json` version differ.
+
 ## Build and try it
 
 ```
@@ -38,15 +54,12 @@ For a distributable `.rgplugin`, reuse the packaging scripts from
 `opengeos/rustgis-rust-process-plugin-template` (per-platform builds, zip layout). Check that
 the `run` paths in `plugin.json` match what its packaging produces.
 
-## Status: not compiled yet
+## Status
 
-This scaffold was written without a Rust toolchain or GDAL, so it has **not been compiled or
-run**. Expect a few compiler fixes on the first `cargo build`. Things I could not verify:
-
-- the exact `run` path layout the template packages (see above);
-- the tool output shape for tables (only `layers` and `messages` are used);
-- whether `ogrinfo -sql "ALTER TABLE ..."` is supported by your driver (it varies; GeoPackage
-  does not need it, it uses native SQLite).
+Builds on Linux, macOS and Windows in CI. Tested by hand on Windows with GeoPackage (Inspect,
+Load, Write, Convert, Add/Rename/Drop Field). Not yet tested: File Geodatabase, Shapefile,
+GeoParquet and FlatGeobuf through the GDAL path, and the GDAL auto-detection on macOS/Linux.
+`ogrinfo -sql "ALTER TABLE ..."` support varies by GDAL driver; GeoPackage does not need it.
 
 ## Known limits and next steps
 
