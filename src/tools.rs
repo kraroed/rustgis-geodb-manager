@@ -67,7 +67,12 @@ fn backup(path: &Path) -> Result<PathBuf> {
         Ok(())
     }
 
-    if path.is_dir() {
+    let source_type = fs::symlink_metadata(path)?.file_type();
+    if source_type.is_symlink() || (!source_type.is_file() && !source_type.is_dir()) {
+        bail!("cannot safely back up special file or symlink '{}'", path.display());
+    }
+
+    if source_type.is_dir() {
         for index in 0..10_000 {
             let dest = candidate(path, index)?;
             if dest.exists() { continue; }
@@ -350,6 +355,21 @@ mod backup_tests {
             assert!(destination.join(name).is_file(), "missing {name}");
         }
         assert!(!destination.join("other.dbf").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_rejects_symlink_sources() {
+        use std::os::unix::fs::symlink;
+
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("actual.bin");
+        let link = temp.path().join("linked.bin");
+        fs::write(&source, b"data").unwrap();
+        symlink(&source, &link).unwrap();
+
+        assert!(backup(&link).is_err());
+        assert!(!temp.path().join("linked.bin.bak").exists());
     }
 
     #[test]
