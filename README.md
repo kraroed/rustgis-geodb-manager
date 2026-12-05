@@ -20,7 +20,8 @@ sends `file` parameters as base64 (64 MB cap), which suits neither big databases
 edits. Because this is a native plugin, it can open the path itself.
 
 Safety: names are validated and quoted before reaching SQL; the geometry and primary-key
-columns can never be renamed or dropped; destructive tools need a confirm box ticked and make a recovery copy first. GeoPackages use a
+columns can never be renamed or dropped. Drop Field and replace operations require confirmation;
+operations that can remove or replace existing data create a recovery copy first. GeoPackages use a
 SQLite-consistent snapshot (including committed WAL data); File Geodatabases are copied as
 folders; Shapefiles are backed up with their same-stem sidecar files. Backups never overwrite
 an earlier copy: subsequent backups use `.bak.1`, `.bak.2`, and so on.
