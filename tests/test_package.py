@@ -1,10 +1,17 @@
 """Release archive layout, reproducibility, and metadata validation."""
-import importlib.util, json, tempfile, unittest, zipfile, io
+import importlib.util
+import io
+import json
+import tempfile
+import unittest
+import zipfile
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("package", ROOT / "scripts/package.py")
 PACKAGE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PACKAGE)
+
 
 class PackageTests(unittest.TestCase):
     def setUp(self):
@@ -13,12 +20,15 @@ class PackageTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         for name in ("plugin.json", "Cargo.toml", "LICENSE"):
             (self.root / name).write_bytes((ROOT / name).read_bytes())
+
         manifest_path = self.root / "plugin.json"
         manifest = json.loads(manifest_path.read_text())
         manifest.update(id="my-plugin", version="0.1.0")
         manifest_path.write_text(json.dumps(manifest))
+
         cargo = self.root / "Cargo.toml"
-        cargo.write_text(cargo.read_text().replace('version = "0.1.4"', 'version = "0.1.0"'))
+        cargo.write_text(cargo.read_text().replace('version = "0.1.5"', 'version = "0.1.0"', 1))
+
         self.binaries = self.root / "binaries"
         for platform, executable in PACKAGE.PLATFORMS.items():
             path = self.binaries / platform / executable
@@ -59,4 +69,6 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(archive.getinfo("bin/linux/plugin").external_attr >> 16, 0o100755)
             self.assertEqual(archive.getinfo("LICENSE").external_attr >> 16, 0o100644)
 
-if __name__ == "__main__": unittest.main()
+
+if __name__ == "__main__":
+    unittest.main()

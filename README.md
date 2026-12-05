@@ -37,7 +37,7 @@ standard QGIS install; no `PATH` changes are needed.
 
 ## Install from a release
 
-Run `python scripts/package.py` to build and package the current platform locally. A release tag matching `plugin.json` (for example `v0.1.4`) triggers cross-platform CI, package validation, and a release containing one installable `.rgplugin` per platform plus a registry JSON entry. Each archive contains only its platform executable, `plugin.json`, and `LICENSE`; executable permissions are preserved. The workflow refuses mismatched tags, missing platform binaries, and invalid package layouts. Install the matching archive from RustGIS's Plugin Manager using **Install From File**.
+Run `python scripts/package.py` to build and package the current platform locally. A release tag matching `plugin.json` (for example `v0.1.5`) triggers cross-platform CI, package validation, and a GitHub prerelease containing one installable `.rgplugin` per platform plus a registry JSON entry. Each archive contains only its platform executable, `plugin.json`, and `LICENSE`; executable permissions are preserved. The workflow refuses mismatched tags, missing platform binaries, and invalid package layouts. Install the matching archive from RustGIS's Plugin Manager using **Install From File**.
 
 ## Build and try it
 
