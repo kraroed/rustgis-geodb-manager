@@ -39,7 +39,7 @@ fn existing(req: &Request, name: &str) -> Result<PathBuf> {
 fn backup(path: &Path) -> Result<PathBuf> {
     use std::ffi::OsString;
     use std::fs::{self, OpenOptions};
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::time::Duration;
 
     fn candidate(path: &Path, index: usize) -> Result<PathBuf> {
@@ -290,7 +290,7 @@ fn convert(req: &Request) -> Result<Value> {
             bail!("replace needs the 'Confirm replace' box ticked");
         }
         if dest.exists() {
-            msgs.extend(backup_note(backup(&dest)?));
+            msgs.push(backup_note(backup(&dest)?));
         }
     }
     let report = backend::gdal_cli::copy_layer(&src, &layer, &dest, &table, mode, req.flag("keep_int64"))?;
