@@ -236,6 +236,50 @@ fn awkward_names_are_quoted_not_executed() {
     assert!(has_line(&msgs, "buildings [POLYGON] 2 features"), "table must survive: {msgs:?}");
 }
 
+#[test]
+fn geopackage_backup_includes_uncheckpointed_wal_data_and_never_overwrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.gpkg");
+    make_gpkg(&db);
+
+    // Keep a writer connection open with autocheckpoint disabled so the committed row
+    // remains in the WAL when the plugin creates its recovery snapshot.
+    let live = Connection::open(&db).unwrap();
+    let journal_mode: String = live.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0)).unwrap();
+    assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+    live.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    live.execute_batch("CREATE TABLE wal_probe (value TEXT); INSERT INTO wal_probe VALUES ('committed-in-wal');")
+        .unwrap();
+
+    let first = messages(&tool(
+        "drop-field",
+        json!({ "path": s(&db), "table": "buildings", "field": "height", "confirm": true }),
+    ));
+    assert!(has_line(&first, "test.gpkg.bak"), "{first:?}");
+    let backup = dir.path().join("test.gpkg.bak");
+    let snapshot = Connection::open(&backup).unwrap();
+    let value: String = snapshot.query_row("SELECT value FROM wal_probe", [], |row| row.get(0)).unwrap();
+    assert_eq!(value, "committed-in-wal");
+    drop(snapshot);
+
+    // A second destructive operation must preserve the first recovery point.
+    messages(&tool(
+        "add-field",
+        json!({ "path": s(&db), "table": "buildings", "field": "temporary", "type": "text" }),
+    ));
+    let second = messages(&tool(
+        "drop-field",
+        json!({ "path": s(&db), "table": "buildings", "field": "temporary", "confirm": true }),
+    ));
+    assert!(has_line(&second, "test.gpkg.bak.1"), "{second:?}");
+
+    let original: i64 = Connection::open(&backup).unwrap()
+        .query_row("SELECT COUNT(*) FROM pragma_table_info('buildings') WHERE name = 'height'", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(original, 1, "the first backup must remain unchanged");
+    drop(live);
+}
+
 // ------------------------------------------------------------- needs GDAL
 
 fn point_collection(props: &[Value]) -> Value {

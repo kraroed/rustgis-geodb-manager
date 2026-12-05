@@ -33,24 +33,152 @@ fn existing(req: &Request, name: &str) -> Result<PathBuf> {
     Ok(p)
 }
 
-/// Copies a single-file database to `<file>.bak` before a destructive edit.
-/// Folder databases (.gdb) are not copied: back those up yourself.
-fn backup(path: &Path) -> Result<Option<PathBuf>> {
-    if !path.is_file() {
-        return Ok(None);
+/// Creates a non-overwriting recovery copy before an operation that can replace or
+/// remove existing data. GeoPackages use SQLite's online snapshot mechanism so committed
+/// WAL content is included; folder databases and Shapefiles are copied as complete datasets.
+fn backup(path: &Path) -> Result<PathBuf> {
+    use std::ffi::OsString;
+    use std::fs::{self, OpenOptions};
+    use std::io::Write;
+    use std::time::Duration;
+
+    fn candidate(path: &Path, index: usize) -> Result<PathBuf> {
+        let mut name: OsString = path.file_name()
+            .ok_or_else(|| anyhow::anyhow!("cannot make a backup of '{}'", path.display()))?
+            .to_os_string();
+        name.push(if index == 0 { ".bak".to_string() } else { format!(".bak.{index}") });
+        Ok(path.with_file_name(name))
     }
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".bak");
-    let dest = path.with_file_name(name);
-    std::fs::copy(path, &dest)?;
-    Ok(Some(dest))
+
+    fn copy_directory_contents(source: &Path, destination: &Path) -> Result<()> {
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let target = destination.join(entry.file_name());
+            if kind.is_dir() {
+                fs::create_dir(&target)?;
+                copy_directory_contents(&entry.path(), &target)?;
+            } else if kind.is_file() {
+                fs::copy(entry.path(), target)?;
+            } else {
+                bail!("cannot safely back up special file '{}'", entry.path().display());
+            }
+        }
+        Ok(())
+    }
+
+    let source_type = fs::symlink_metadata(path)?.file_type();
+    if source_type.is_symlink() || (!source_type.is_file() && !source_type.is_dir()) {
+        bail!("cannot safely back up special file or symlink '{}'", path.display());
+    }
+
+    if source_type.is_dir() {
+        for index in 0..10_000 {
+            let dest = candidate(path, index)?;
+            if dest.exists() { continue; }
+            match fs::create_dir(&dest) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+            match copy_directory_contents(path, &dest) {
+                Ok(()) => return Ok(dest),
+                Err(error) => {
+                    let _ = fs::remove_dir_all(&dest);
+                    return Err(error.into());
+                }
+            }
+        }
+        bail!("could not find an unused backup name for '{}'", path.display());
+    }
+
+    let extension = path.extension().and_then(|v| v.to_str()).unwrap_or("");
+    if extension.eq_ignore_ascii_case("gpkg") {
+        let source = rusqlite::Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        source.busy_timeout(Duration::from_secs(10))?;
+        for index in 0..10_000 {
+            let dest = candidate(path, index)?;
+            if dest.exists() { continue; }
+            // VACUUM INTO takes a consistent SQLite snapshot, including committed WAL data.
+            // It refuses to overwrite an existing destination.
+            let dest_sql = dest.to_str()
+                .ok_or_else(|| anyhow::anyhow!("GeoPackage backup path is not valid UTF-8: '{}'", dest.display()))?;
+            match source.execute("VACUUM INTO ?1", [dest_sql]) {
+                Ok(_) => return Ok(dest),
+                Err(error) if error.to_string().to_ascii_lowercase().contains("already exists") => {
+                    // Another process may have claimed this name after the existence check.
+                    // Never remove a path we did not create; try the next recovery-point name.
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        bail!("could not find an unused backup name for '{}'", path.display());
+    }
+
+    if extension.eq_ignore_ascii_case("shp") {
+        let stem = path.file_stem().and_then(|v| v.to_str()).unwrap_or("");
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        for index in 0..10_000 {
+            let dest = candidate(path, index)?;
+            if dest.exists() { continue; }
+            match fs::create_dir(&dest) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+            let result = (|| -> Result<()> {
+                let mut copied = false;
+                let prefix = format!("{stem}.");
+                for entry in fs::read_dir(parent)? {
+                    let entry = entry?;
+                    let file_name = entry.file_name();
+                    if entry.file_type()?.is_file()
+                        && file_name.to_string_lossy().to_ascii_lowercase()
+                            .starts_with(&prefix.to_ascii_lowercase())
+                    {
+                        fs::copy(entry.path(), dest.join(&file_name))?;
+                        copied |= path.file_name().is_some_and(|expected| file_name.to_string_lossy().eq_ignore_ascii_case(&expected.to_string_lossy()));
+                    }
+                }
+                if !copied { bail!("Shapefile '{}' was not included in its backup", path.display()); }
+                Ok(())
+            })();
+            match result {
+                Ok(()) => return Ok(dest),
+                Err(error) => { let _ = fs::remove_dir_all(&dest); return Err(error); }
+            }
+        }
+        bail!("could not find an unused backup name for '{}'", path.display());
+    }
+
+    for index in 0..10_000 {
+        let dest = candidate(path, index)?;
+        let mut output = match OpenOptions::new().write(true).create_new(true).open(&dest) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let result = (|| -> Result<()> {
+            let mut input = fs::File::open(path)?;
+            std::io::copy(&mut input, &mut output)?;
+            output.flush()?;
+            output.sync_all()?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => return Ok(dest),
+            Err(error) => { let _ = fs::remove_file(&dest); return Err(error); }
+        }
+    }
+    bail!("could not find an unused backup name for '{}'", path.display())
 }
 
-fn backup_note(b: Option<PathBuf>) -> Option<String> {
-    Some(match b {
-        Some(p) => format!("Backup written to {}", p.display()),
-        None => "No backup made (folder database): back it up yourself first.".into(),
-    })
+fn backup_note(path: PathBuf) -> String {
+    format!("Backup written to {}", path.display())
 }
 
 fn feature_count(fc: &Value) -> usize {
@@ -121,7 +249,7 @@ fn write_layer(req: &Request) -> Result<Value> {
             bail!("replace needs the 'Confirm replace' box ticked");
         }
         if path.exists() {
-            msgs.extend(backup_note(backup(&path)?));
+            msgs.push(backup_note(backup(&path)?));
         }
     }
     let report = backend::open(&path).write_geojson(&path, &table, fc, mode)?;
@@ -146,8 +274,9 @@ fn rename_field(req: &Request) -> Result<Value> {
     for (k, v) in [("table", &table), ("field", &field), ("field", &new)] {
         validate_name(k, v)?;
     }
+    let backup = backup(&path)?;
     backend::open(&path).rename_field(&path, &table, &field, &new)?;
-    Ok(output(vec![], vec![format!("Renamed {field} to {new} in {table}")]))
+    Ok(output(vec![], vec![backup_note(backup), format!("Renamed {field} to {new} in {table}")]))
 }
 
 fn drop_field(req: &Request) -> Result<Value> {
@@ -158,7 +287,7 @@ fn drop_field(req: &Request) -> Result<Value> {
     let (table, field) = (req.text("table")?, req.text("field")?);
     validate_name("table", &table)?;
     validate_name("field", &field)?;
-    let mut msgs: Vec<String> = backup_note(backup(&path)?).into_iter().collect();
+    let mut msgs: Vec<String> = vec![backup_note(backup(&path)?)];
     backend::open(&path).drop_field(&path, &table, &field)?;
     msgs.push(format!("Dropped {field} from {table}"));
     Ok(output(vec![], msgs))
@@ -181,7 +310,7 @@ fn convert(req: &Request) -> Result<Value> {
             bail!("replace needs the 'Confirm replace' box ticked");
         }
         if dest.exists() {
-            msgs.extend(backup_note(backup(&dest)?));
+            msgs.push(backup_note(backup(&dest)?));
         }
     }
     let report = backend::gdal_cli::copy_layer(&src, &layer, &dest, &table, mode, req.flag("keep_int64"))?;
@@ -192,4 +321,71 @@ fn convert(req: &Request) -> Result<Value> {
     ));
     msgs.extend(report.notes);
     Ok(output(vec![], msgs))
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::backup;
+    use std::fs;
+
+    #[test]
+    fn folder_geodatabase_backup_is_recursive() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("sample.gdb");
+        fs::create_dir_all(source.join("nested")).unwrap();
+        fs::write(source.join("a00000001.gdbtable"), b"table").unwrap();
+        fs::write(source.join("nested").join("metadata"), b"metadata").unwrap();
+
+        let destination = backup(&source).unwrap();
+        assert_eq!(destination, temp.path().join("sample.gdb.bak"));
+        assert_eq!(fs::read(destination.join("a00000001.gdbtable")).unwrap(), b"table".to_vec());
+        assert_eq!(fs::read(destination.join("nested").join("metadata")).unwrap(), b"metadata".to_vec());
+    }
+
+    #[test]
+    fn shapefile_backup_includes_same_stem_sidecars() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("roads.shp");
+        for name in ["roads.shp", "roads.dbf", "roads.shx", "roads.prj", "roads.shp.xml", "other.dbf"] {
+            fs::write(temp.path().join(name), name.as_bytes()).unwrap();
+        }
+
+        let destination = backup(&source).unwrap();
+        for name in ["roads.shp", "roads.dbf", "roads.shx", "roads.prj", "roads.shp.xml"] {
+            assert!(destination.join(name).is_file(), "missing {name}");
+        }
+        assert!(!destination.join("other.dbf").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_rejects_symlink_sources() {
+        use std::os::unix::fs::symlink;
+
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("actual.bin");
+        let link = temp.path().join("linked.bin");
+        fs::write(&source, b"data").unwrap();
+        symlink(&source, &link).unwrap();
+
+        assert!(backup(&link).is_err());
+        assert!(!temp.path().join("linked.bin.bak").exists());
+    }
+
+    #[test]
+    fn backup_names_do_not_overwrite_existing_recovery_points() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("data.bin");
+        fs::write(&source, b"original").unwrap();
+
+        let first = backup(&source).unwrap();
+        fs::write(&source, b"changed").unwrap();
+        let second = backup(&source).unwrap();
+
+        assert_eq!(first.file_name().and_then(|v| v.to_str()), Some("data.bin.bak"));
+        assert_eq!(second.file_name().and_then(|v| v.to_str()), Some("data.bin.bak.1"));
+        assert_eq!(fs::read(first).unwrap(), b"original");
+        assert_eq!(fs::read(second).unwrap(), b"changed");
+        assert!(source.is_file());
+    }
 }
