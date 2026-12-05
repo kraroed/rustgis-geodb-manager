@@ -50,9 +50,7 @@ rustgis-cli run --plugin . --sample \
   --cmd 'gp.run={"tool":"plugin:geodb-manager/inspect","params":{"path":"/path/to/data.gpkg"}}'
 ```
 
-For a distributable `.rgplugin`, reuse the packaging scripts from
-`opengeos/rustgis-rust-process-plugin-template` (per-platform builds, zip layout). Check that
-the `run` paths in `plugin.json` match what its packaging produces.
+For a distributable `.rgplugin`, use `python scripts/package.py`. The package builder validates the manifest and Cargo versions, checks all platform executables, emits deterministic archives, and creates SHA-256 registry metadata.
 
 ## Tests
 
