@@ -132,7 +132,7 @@ fn backup(path: &Path) -> Result<PathBuf> {
                             .starts_with(&prefix.to_ascii_lowercase())
                     {
                         fs::copy(entry.path(), dest.join(&file_name))?;
-                        copied |= Some(file_name) == path.file_name();
+                        copied |= path.file_name().is_some_and(|expected| file_name.to_string_lossy().eq_ignore_ascii_case(&expected.to_string_lossy()));
                     }
                 }
                 if !copied { bail!("Shapefile '{}' was not included in its backup", path.display()); }
