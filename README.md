@@ -20,8 +20,10 @@ sends `file` parameters as base64 (64 MB cap), which suits neither big databases
 edits. Because this is a native plugin, it can open the path itself.
 
 Safety: names are validated and quoted before reaching SQL; the geometry and primary-key
-columns can never be renamed or dropped; destructive tools need a confirm box ticked and make
-a `<file>.bak` copy first (single-file databases only).
+columns can never be renamed or dropped; destructive tools need a confirm box ticked and make a recovery copy first. GeoPackages use a
+SQLite-consistent snapshot (including committed WAL data); File Geodatabases are copied as
+folders; Shapefiles are backed up with their same-stem sidecar files. Backups never overwrite
+an earlier copy: subsequent backups use `.bak.1`, `.bak.2`, and so on.
 
 ## Finding GDAL
 
@@ -57,9 +59,10 @@ the `run` paths in `plugin.json` match what its packaging produces.
 ## Tests
 
 `cargo test` runs unit tests and end-to-end tests that drive the built binary over the plugin
-protocol against throwaway GeoPackages. Tests that need GDAL skip themselves when it is not
-installed; set `REQUIRE_GDAL=1` to make a missing GDAL a failure (CI does this on Linux and
-macOS). The File Geodatabase test reproduces the SHAPE/OBJECTID clashes found on real data.
+protocol against throwaway GeoPackages. CI runs `cargo test --all-targets` on Linux, macOS and
+Windows. Tests that require GDAL skip when `ogr2ogr` is unavailable; GDAL-backed format coverage
+therefore depends on the runner having GDAL installed. The File Geodatabase test reproduces the
+SHAPE/OBJECTID clashes found on real data.
 
 ## Status
 
