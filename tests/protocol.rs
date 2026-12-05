@@ -245,7 +245,8 @@ fn geopackage_backup_includes_uncheckpointed_wal_data_and_never_overwrites() {
     // Keep a writer connection open with autocheckpoint disabled so the committed row
     // remains in the WAL when the plugin creates its recovery snapshot.
     let live = Connection::open(&db).unwrap();
-    live.pragma_update(None, "journal_mode", "WAL").unwrap();
+    let journal_mode: String = live.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0)).unwrap();
+    assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
     live.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
     live.execute_batch("CREATE TABLE wal_probe (value TEXT); INSERT INTO wal_probe VALUES ('committed-in-wal');")
         .unwrap();
