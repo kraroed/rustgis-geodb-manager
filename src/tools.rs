@@ -313,3 +313,56 @@ fn convert(req: &Request) -> Result<Value> {
     msgs.extend(report.notes);
     Ok(output(vec![], msgs))
 }
+
+#[cfg(test)]
+mod backup_tests {
+    use super::backup;
+    use std::fs;
+    use std::path::Path;
+
+    #[test]
+    fn folder_geodatabase_backup_is_recursive() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("sample.gdb");
+        fs::create_dir_all(source.join("nested")).unwrap();
+        fs::write(source.join("a00000001.gdbtable"), b"table").unwrap();
+        fs::write(source.join("nested").join("metadata"), b"metadata").unwrap();
+
+        let destination = backup(&source).unwrap();
+        assert_eq!(destination, temp.path().join("sample.gdb.bak"));
+        assert_eq!(fs::read(destination.join("a00000001.gdbtable")).unwrap(), b"table");
+        assert_eq!(fs::read(destination.join("nested").join("metadata")).unwrap(), b"metadata");
+    }
+
+    #[test]
+    fn shapefile_backup_includes_same_stem_sidecars() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("roads.shp");
+        for name in ["roads.shp", "roads.dbf", "roads.shx", "roads.prj", "roads.shp.xml", "other.dbf"] {
+            fs::write(temp.path().join(name), name.as_bytes()).unwrap();
+        }
+
+        let destination = backup(&source).unwrap();
+        for name in ["roads.shp", "roads.dbf", "roads.shx", "roads.prj", "roads.shp.xml"] {
+            assert!(destination.join(name).is_file(), "missing {name}");
+        }
+        assert!(!destination.join("other.dbf").exists());
+    }
+
+    #[test]
+    fn backup_names_do_not_overwrite_existing_recovery_points() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("data.bin");
+        fs::write(&source, b"original").unwrap();
+
+        let first = backup(&source).unwrap();
+        fs::write(&source, b"changed").unwrap();
+        let second = backup(&source).unwrap();
+
+        assert_eq!(first.file_name().and_then(|v| v.to_str()), Some("data.bin.bak"));
+        assert_eq!(second.file_name().and_then(|v| v.to_str()), Some("data.bin.bak.1"));
+        assert_eq!(fs::read(first).unwrap(), b"original");
+        assert_eq!(fs::read(second).unwrap(), b"changed");
+        assert!(Path::new(&source).is_file());
+    }
+}
