@@ -6,7 +6,7 @@
   "author": "kraroed",
   "license": "MIT",
   "abi": 1,
-  "minRustgisVersion": "0.7.0",
+  "minRustgisVersion": "0.10.0",
   "runtime": "process",
   "run": {
     "windows": [
@@ -28,6 +28,21 @@
       "id": "status",
       "label": "Backend\nStatus",
       "help": "Show which geodatabase backends are available."
+    },
+    {
+      "id": "browser-state",
+      "label": "Geodatabase Browser State",
+      "help": "Restore the Geodatabase Browser panel."
+    },
+    {
+      "id": "browser-catalog",
+      "label": "Load Geodatabase Catalog",
+      "help": "Discover layers and attribute tables in the selected dataset."
+    },
+    {
+      "id": "browser-load",
+      "label": "Load Selected Dataset Item",
+      "help": "Load the selected layer or attribute table into the map."
     }
   ],
   "tools": [
@@ -325,6 +340,7 @@
       {
         "label": "Browse",
         "items": [
+          "panel",
           "tool:inspect",
           "tool:load-layer"
         ]
@@ -352,5 +368,45 @@
       }
     ]
   },
-  "homepage": "https://github.com/kraroed/rustgis-geodb-manager"
+  "homepage": "https://github.com/kraroed/rustgis-geodb-manager",
+  "panel": {
+    "title": "Geodatabase Browser",
+    "icon": "database",
+    "help": "Search and load feature layers and attribute tables from a geodatabase.",
+    "state": "browser-state",
+    "items": [
+      {
+        "kind": "form",
+        "id": "source",
+        "command": "browser-catalog",
+        "fields": [
+          {
+            "id": "path",
+            "kind": "text",
+            "label": "Dataset file or .gdb folder path",
+            "help": "Enter the full path to a GeoPackage, Shapefile, or File Geodatabase folder.",
+            "required": true
+          }
+        ]
+      },
+      {
+        "kind": "button",
+        "id": "load-catalog",
+        "command": "browser-catalog",
+        "label": "Load Catalog"
+      },
+      {
+        "kind": "text",
+        "id": "catalog-status",
+        "label": "Catalog status",
+        "text": "Enter a dataset path and load its catalog."
+      },
+      {
+        "kind": "tree",
+        "id": "catalog",
+        "command": "browser-load",
+        "search": true
+      }
+    ]
+  }
 }

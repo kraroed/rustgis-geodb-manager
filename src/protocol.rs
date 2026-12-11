@@ -20,6 +20,9 @@ pub struct Request {
     pub layers: HashMap<String, Value>,
     #[serde(default)]
     pub lang: String,
+    /// Panel widget values supplied by RustGIS for panel commands.
+    #[serde(default)]
+    pub panel: Value,
 }
 
 fn one() -> u32 {
