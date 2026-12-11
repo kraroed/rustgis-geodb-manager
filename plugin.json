@@ -6,7 +6,7 @@
   "author": "kraroed",
   "license": "MIT",
   "abi": 1,
-  "minRustgisVersion": "0.3.0",
+  "minRustgisVersion": "0.7.0",
   "runtime": "process",
   "run": {
     "windows": [
@@ -39,9 +39,18 @@
       "params": [
         {
           "name": "path",
-          "label": "Geodatabase path (file or folder)",
+          "label": "Select source file",
+          "kind": "file",
+          "mode": "path",
+          "required": false,
+          "help": "Browse to a dataset file. For a File Geodatabase (.gdb) folder, use the folder path field below."
+        },
+        {
+          "name": "folder_path",
+          "label": "File Geodatabase folder path (.gdb)",
           "kind": "text",
-          "required": true
+          "required": false,
+          "help": "Enter the full path to a .gdb folder. Use this instead of selecting a source file."
         }
       ]
     },
@@ -53,9 +62,18 @@
       "params": [
         {
           "name": "path",
-          "label": "Geodatabase path",
+          "label": "Select source file",
+          "kind": "file",
+          "mode": "path",
+          "required": false,
+          "help": "Browse to a dataset file. For a File Geodatabase (.gdb) folder, use the folder path field below."
+        },
+        {
+          "name": "folder_path",
+          "label": "File Geodatabase folder path (.gdb)",
           "kind": "text",
-          "required": true
+          "required": false,
+          "help": "Enter the full path to a .gdb folder. Use this instead of selecting a source file."
         },
         {
           "name": "layer",
@@ -116,9 +134,18 @@
       "params": [
         {
           "name": "path",
-          "label": "Geodatabase path",
+          "label": "Select source file",
+          "kind": "file",
+          "mode": "path",
+          "required": false,
+          "help": "Browse to a dataset file. For a File Geodatabase (.gdb) folder, use the folder path field below."
+        },
+        {
+          "name": "folder_path",
+          "label": "File Geodatabase folder path (.gdb)",
           "kind": "text",
-          "required": true
+          "required": false,
+          "help": "Enter the full path to a .gdb folder. Use this instead of selecting a source file."
         },
         {
           "name": "table",
@@ -153,9 +180,18 @@
       "params": [
         {
           "name": "path",
-          "label": "Geodatabase path",
+          "label": "Select source file",
+          "kind": "file",
+          "mode": "path",
+          "required": false,
+          "help": "Browse to a dataset file. For a File Geodatabase (.gdb) folder, use the folder path field below."
+        },
+        {
+          "name": "folder_path",
+          "label": "File Geodatabase folder path (.gdb)",
           "kind": "text",
-          "required": true
+          "required": false,
+          "help": "Enter the full path to a .gdb folder. Use this instead of selecting a source file."
         },
         {
           "name": "table",
@@ -185,9 +221,18 @@
       "params": [
         {
           "name": "path",
-          "label": "Geodatabase path",
+          "label": "Select source file",
+          "kind": "file",
+          "mode": "path",
+          "required": false,
+          "help": "Browse to a dataset file. For a File Geodatabase (.gdb) folder, use the folder path field below."
+        },
+        {
+          "name": "folder_path",
+          "label": "File Geodatabase folder path (.gdb)",
           "kind": "text",
-          "required": true
+          "required": false,
+          "help": "Enter the full path to a .gdb folder. Use this instead of selecting a source file."
         },
         {
           "name": "table",
@@ -217,9 +262,18 @@
       "params": [
         {
           "name": "path",
-          "label": "Source path",
+          "label": "Select source file",
+          "kind": "file",
+          "mode": "path",
+          "required": false,
+          "help": "Browse to a dataset file. For a File Geodatabase (.gdb) folder, use the folder path field below."
+        },
+        {
+          "name": "folder_path",
+          "label": "File Geodatabase folder path (.gdb)",
           "kind": "text",
-          "required": true
+          "required": false,
+          "help": "Enter the full path to a .gdb folder. Use this instead of selecting a source file."
         },
         {
           "name": "layer",
