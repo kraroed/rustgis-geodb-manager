@@ -15,9 +15,12 @@ It is a **process plugin**: a native program, not sandboxed, for the desktop app
 Inspect, Load Layer, Write Layer, Add Field, Rename Field, Drop Field, Convert Layer,
 plus a `status` command that reports which backends are available.
 
-Every tool takes the database as a **text path** rather than a `file` parameter. RustGIS
-sends `file` parameters as base64 (64 MB cap), which suits neither big databases nor in-place
-edits. Because this is a native plugin, it can open the path itself.
+Source-file inputs use RustGIS's native **Browse** picker and pass the selected path
+directly to this process plugin (no file-content transfer or 64 MB limit). This requires
+RustGIS 0.7.0 or newer. File Geodatabase (`.gdb`) datasets are folders; because folder
+pickers require a newer RustGIS than 0.10.0, their full folder path remains a separate text
+input for now. Output destinations also remain text paths until Save As support is available
+in the host version. Layer and field names remain text inputs.
 
 Safety: names are validated and quoted before reaching SQL; the geometry and primary-key
 columns can never be renamed or dropped. Drop Field and replace operations require confirmation;
