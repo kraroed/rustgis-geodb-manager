@@ -230,7 +230,7 @@ fn inspect(req: &Request) -> Result<Value> {
 }
 
 fn load_layer(req: &Request) -> Result<Value> {
-    let path = existing(req, "path")?;
+    let path = source_path(req)?;
     let layer = req.text("layer")?;
     validate_name("layer", &layer)?;
     let fc = backend::open(&path).load_geojson(&path, &layer)?;
@@ -268,7 +268,7 @@ fn write_layer(req: &Request) -> Result<Value> {
 }
 
 fn add_field(req: &Request) -> Result<Value> {
-    let path = existing(req, "path")?;
+    let path = source_path(req)?;
     let (table, field) = (req.text("table")?, req.text("field")?);
     validate_name("table", &table)?;
     validate_name("field", &field)?;
@@ -278,7 +278,7 @@ fn add_field(req: &Request) -> Result<Value> {
 }
 
 fn rename_field(req: &Request) -> Result<Value> {
-    let path = existing(req, "path")?;
+    let path = source_path(req)?;
     let (table, field, new) = (req.text("table")?, req.text("field")?, req.text("new_name")?);
     for (k, v) in [("table", &table), ("field", &field), ("field", &new)] {
         validate_name(k, v)?;
@@ -292,7 +292,7 @@ fn drop_field(req: &Request) -> Result<Value> {
     if !req.flag("confirm") {
         bail!("tick 'Confirm delete' to drop a field");
     }
-    let path = existing(req, "path")?;
+    let path = source_path(req)?;
     let (table, field) = (req.text("table")?, req.text("field")?);
     validate_name("table", &table)?;
     validate_name("field", &field)?;
@@ -305,7 +305,7 @@ fn drop_field(req: &Request) -> Result<Value> {
 /// Copies a layer between geodatabases/formats with one ogr2ogr call, which keeps field
 /// types and the source coordinate system.
 fn convert(req: &Request) -> Result<Value> {
-    let src = existing(req, "path")?;
+    let src = source_path(req)?;
     let layer = req.text("layer")?;
     let dest = PathBuf::from(req.text("out_path")?);
     let table = req.opt_text("out_table").unwrap_or_else(|| layer.clone());
