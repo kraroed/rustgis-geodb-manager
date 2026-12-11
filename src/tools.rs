@@ -25,12 +25,21 @@ fn output(layers: Vec<Value>, messages: Vec<String>) -> Value {
     json!({ "layers": layers, "messages": messages })
 }
 
-fn existing(req: &Request, name: &str) -> Result<PathBuf> {
-    let p = PathBuf::from(req.text(name)?);
-    if !p.exists() {
-        bail!("'{}' does not exist", p.display());
+/// Resolves a source dataset selected with RustGIS's native file picker, or a
+/// manually entered File Geodatabase folder path. Exactly one must be supplied.
+fn source_path(req: &Request) -> Result<PathBuf> {
+    let file = req.opt_text("path");
+    let folder = req.opt_text("folder_path");
+    let path = match (file, folder) {
+        (Some(_), Some(_)) => bail!("choose either a source file or a File Geodatabase folder, not both"),
+        (Some(path), None) => PathBuf::from(path),
+        (None, Some(path)) => PathBuf::from(path),
+        (None, None) => bail!("select a source file or enter a File Geodatabase folder path"),
+    };
+    if !path.exists() {
+        bail!("'{}' does not exist", path.display());
     }
-    Ok(p)
+    Ok(path)
 }
 
 /// Creates a non-overwriting recovery copy before an operation that can replace or
@@ -202,7 +211,7 @@ fn status() -> Result<Value> {
 }
 
 fn inspect(req: &Request) -> Result<Value> {
-    let path = existing(req, "path")?;
+    let path = source_path(req)?;
     let b = backend::open(&path);
     let layers = b.list_layers(&path)?;
     let mut msgs = vec![format!("{} - {} layer(s), via {}", path.display(), layers.len(), b.name())];
@@ -221,7 +230,7 @@ fn inspect(req: &Request) -> Result<Value> {
 }
 
 fn load_layer(req: &Request) -> Result<Value> {
-    let path = existing(req, "path")?;
+    let path = source_path(req)?;
     let layer = req.text("layer")?;
     validate_name("layer", &layer)?;
     let fc = backend::open(&path).load_geojson(&path, &layer)?;
@@ -259,7 +268,7 @@ fn write_layer(req: &Request) -> Result<Value> {
 }
 
 fn add_field(req: &Request) -> Result<Value> {
-    let path = existing(req, "path")?;
+    let path = source_path(req)?;
     let (table, field) = (req.text("table")?, req.text("field")?);
     validate_name("table", &table)?;
     validate_name("field", &field)?;
@@ -269,7 +278,7 @@ fn add_field(req: &Request) -> Result<Value> {
 }
 
 fn rename_field(req: &Request) -> Result<Value> {
-    let path = existing(req, "path")?;
+    let path = source_path(req)?;
     let (table, field, new) = (req.text("table")?, req.text("field")?, req.text("new_name")?);
     for (k, v) in [("table", &table), ("field", &field), ("field", &new)] {
         validate_name(k, v)?;
@@ -283,7 +292,7 @@ fn drop_field(req: &Request) -> Result<Value> {
     if !req.flag("confirm") {
         bail!("tick 'Confirm delete' to drop a field");
     }
-    let path = existing(req, "path")?;
+    let path = source_path(req)?;
     let (table, field) = (req.text("table")?, req.text("field")?);
     validate_name("table", &table)?;
     validate_name("field", &field)?;
@@ -296,7 +305,7 @@ fn drop_field(req: &Request) -> Result<Value> {
 /// Copies a layer between geodatabases/formats with one ogr2ogr call, which keeps field
 /// types and the source coordinate system.
 fn convert(req: &Request) -> Result<Value> {
-    let src = existing(req, "path")?;
+    let src = source_path(req)?;
     let layer = req.text("layer")?;
     let dest = PathBuf::from(req.text("out_path")?);
     let table = req.opt_text("out_table").unwrap_or_else(|| layer.clone());
@@ -327,6 +336,43 @@ fn convert(req: &Request) -> Result<Value> {
 mod backup_tests {
     use super::backup;
     use std::fs;
+
+    fn request_with_params(params: serde_json::Value) -> crate::protocol::Request {
+        crate::protocol::Request {
+            abi: 1,
+            kind: "tool".into(),
+            id: "inspect".into(),
+            params,
+            layers: std::collections::HashMap::new(),
+            lang: "en".into(),
+        }
+    }
+
+    #[test]
+    fn source_path_accepts_selected_file_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("roads.gpkg");
+        fs::write(&source, b"dataset").unwrap();
+        let req = request_with_params(serde_json::json!({"path": source.to_string_lossy()}));
+        assert_eq!(super::source_path(&req).unwrap(), source);
+    }
+
+    #[test]
+    fn source_path_accepts_file_geodatabase_folder_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("sample.gdb");
+        fs::create_dir(&source).unwrap();
+        let req = request_with_params(serde_json::json!({"folder_path": source.to_string_lossy()}));
+        assert_eq!(super::source_path(&req).unwrap(), source);
+    }
+
+    #[test]
+    fn source_path_rejects_missing_or_ambiguous_inputs() {
+        let missing = request_with_params(serde_json::json!({}));
+        assert!(super::source_path(&missing).is_err());
+        let both = request_with_params(serde_json::json!({"path": "data.gpkg", "folder_path": "data.gdb"}));
+        assert!(super::source_path(&both).is_err());
+    }
 
     #[test]
     fn folder_geodatabase_backup_is_recursive() {
