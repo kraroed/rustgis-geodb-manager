@@ -3,6 +3,13 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to build and attach packages to"
+        required: true
+        type: string
+        default: "v0.1.5"
 
 permissions:
   contents: read
@@ -11,7 +18,7 @@ jobs:
   build:
     uses: ./.github/workflows/build.yml
     with:
-      release-tag: ${{ github.ref_name }}
+      release-tag: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
 
   publish:
     needs: build
@@ -27,7 +34,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists; uploading or replacing its package assets."
