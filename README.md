@@ -56,16 +56,20 @@ For a distributable `.rgplugin`, use `python scripts/package.py`. The package bu
 
 `cargo test` runs unit tests and end-to-end tests that drive the built binary over the plugin
 protocol against throwaway GeoPackages. CI runs `cargo test --all-targets` on Linux, macOS and
-Windows. Tests that require GDAL skip when `ogr2ogr` is unavailable; GDAL-backed format coverage
-therefore depends on the runner having GDAL installed. The File Geodatabase test reproduces the
-SHAPE/OBJECTID clashes found on real data.
+Windows. Linux and macOS CI install GDAL and set `REQUIRE_GDAL=1`, so missing GDAL fails the job
+instead of silently skipping integration tests. The GDAL-backed tests cover GeoPackage writes and
+conversion, File Geodatabase reserved-field handling, and Shapefile and FlatGeobuf output. The
+File Geodatabase test reproduces the SHAPE/OBJECTID clashes found on real data. Windows CI runs
+the platform-independent and native GeoPackage tests; it does not currently require GDAL.
 
 ## Status
 
-Builds on Linux, macOS and Windows in CI. Tested by hand on Windows with GeoPackage (Inspect,
-Load, Write, Convert, Add/Rename/Drop Field). Not yet tested: File Geodatabase, Shapefile,
-GeoParquet and FlatGeobuf through the GDAL path, and the GDAL auto-detection on macOS/Linux.
-`ogrinfo -sql "ALTER TABLE ..."` support varies by GDAL driver; GeoPackage does not need it.
+Builds on Linux, macOS and Windows in CI. GDAL-backed File Geodatabase, Shapefile and
+FlatGeobuf conversions are covered by mandatory Linux/macOS CI integration tests. Tested by hand
+on Windows with GeoPackage (Inspect, Load, Write, Convert, Add/Rename/Drop Field). Still not
+verified: GeoParquet through the GDAL path and QGIS/OSGeo4W/Homebrew GDAL auto-detection on each
+operating system. `ogrinfo -sql "ALTER TABLE ..."` support varies by GDAL driver; GeoPackage does
+not need it.
 
 ## Known limits and next steps
 
