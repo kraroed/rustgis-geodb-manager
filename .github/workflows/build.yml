@@ -30,7 +30,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Install GDAL (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin
+      - name: Install GDAL (macOS)
+        if: matrix.platform == 'macos'
+        run: brew install gdal
       - name: Test
+        env:
+          REQUIRE_GDAL: ${{ matrix.platform == 'windows' && '0' || '1' }}
         run: cargo test --all-targets
       - name: Build
         run: cargo build --release
