@@ -148,7 +148,7 @@ fn wrong_abi_is_refused() {
 #[test]
 fn missing_parameter_is_reported() {
     let resp = tool("inspect", json!({}));
-    assert!(error_text(&resp).contains("missing parameter 'path'"), "{resp}");
+    assert!(error_text(&resp).contains("select a source file or enter a File Geodatabase folder path"), "{resp}");
 }
 
 #[test]
