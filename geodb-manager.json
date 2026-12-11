@@ -1,0 +1,20 @@
+{
+  "id": "geodb-manager",
+  "source": {
+    "linux": {
+      "url": "https://github.com/kraroed/rustgis-geodb-manager/releases/download/v0.1.5/geodb-manager-0.1.5-linux.rgplugin",
+      "sha256": "dc85ff3978da3b8a8bc341102570a4834d9bf5ef4ff8884bef9af2a1c3dcaa8a"
+    },
+    "macos": {
+      "url": "https://github.com/kraroed/rustgis-geodb-manager/releases/download/v0.1.5/geodb-manager-0.1.5-macos.rgplugin",
+      "sha256": "097b02e83d7db0781fe72e7c48f43fd4557627bcaaf21c60cf51d8782370cb83"
+    },
+    "windows": {
+      "url": "https://github.com/kraroed/rustgis-geodb-manager/releases/download/v0.1.5/geodb-manager-0.1.5-windows.rgplugin",
+      "sha256": "aaa940547dc4623265b7e6c654f4744d9e69eb758805e4acd273cc0f928d438e"
+    }
+  },
+  "categories": [
+    "Utilities"
+  ]
+}
