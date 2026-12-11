@@ -265,7 +265,7 @@ fn browser_state() -> Result<Value> {
         None => (Vec::new(), "Enter a dataset path and click Load Catalog.".to_string())
     };
     Ok(json!({"panel":{
-        "values":{"catalog":null},
+        "values":{"source":{"path":path},"catalog":null},
         "items":{
             "catalog":{"nodes":nodes},
             "catalog-status":{"text":message}
@@ -468,6 +468,7 @@ mod backup_tests {
             params,
             layers: std::collections::HashMap::new(),
             lang: "en".into(),
+            panel: serde_json::Value::Null,
         }
     }
 
