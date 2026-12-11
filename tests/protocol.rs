@@ -7,7 +7,7 @@
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Runs the plugin on one request, answers host calls with canned replies, and returns the
@@ -398,4 +398,81 @@ fn convert_geopackage_to_geopackage_keeps_field_types() {
         m.iter().filter(|l| l.starts_with("    ")).cloned().collect()
     };
     assert_eq!(fields(&before), fields(&after), "field types changed in the copy");
+}
+
+
+/// Builds a small GDAL-readable source dataset with known attributes and feature count.
+fn make_gdal_source(dir: &Path, layer: &str) -> PathBuf {
+    let geojson = dir.join("source.geojson");
+    let source = dir.join("source.gpkg");
+    let fc = point_collection(&[
+        json!({ "name": "north", "rank": 1 }),
+        json!({ "name": "south", "rank": 2 }),
+    ]);
+    std::fs::write(&geojson, fc.to_string()).unwrap();
+    let made = Command::new("ogr2ogr")
+        .args(["-f", "GPKG"])
+        .arg(&source)
+        .arg(&geojson)
+        .args(["-nln", layer])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    source
+}
+
+#[test]
+fn convert_geopackage_to_shapefile_preserves_features_and_attributes() {
+    if !need_gdal() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let source = make_gdal_source(dir.path(), "points");
+    let dest = dir.path().join("roads.shp");
+
+    let converted = messages(&tool(
+        "convert",
+        json!({
+            "path": s(&source),
+            "layer": "points",
+            "out_path": s(&dest),
+            "out_table": "roads",
+            "mode": "create"
+        }),
+    ));
+    assert!(has_line(&converted, "Copied 2 feature(s)"), "{converted:?}");
+    assert!(dest.is_file(), "Shapefile was not created");
+
+    let inspected = messages(&tool("inspect", json!({ "path": s(&dest) })));
+    assert!(has_line(&inspected, "roads [Point] 2 features"), "{inspected:?}");
+    assert!(has_line(&inspected, "name"), "{inspected:?}");
+    assert!(has_line(&inspected, "rank"), "{inspected:?}");
+}
+
+#[test]
+fn convert_geopackage_to_flatgeobuf_preserves_features_and_attributes() {
+    if !need_gdal() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let source = make_gdal_source(dir.path(), "points");
+    let dest = dir.path().join("points.fgb");
+
+    let converted = messages(&tool(
+        "convert",
+        json!({
+            "path": s(&source),
+            "layer": "points",
+            "out_path": s(&dest),
+            "out_table": "points_copy",
+            "mode": "create"
+        }),
+    ));
+    assert!(has_line(&converted, "Copied 2 feature(s)"), "{converted:?}");
+    assert!(dest.is_file(), "FlatGeobuf was not created");
+
+    let inspected = messages(&tool("inspect", json!({ "path": s(&dest) })));
+    assert!(has_line(&inspected, "points_copy [Point] 2 features"), "{inspected:?}");
+    assert!(has_line(&inspected, "name"), "{inspected:?}");
+    assert!(has_line(&inspected, "rank"), "{inspected:?}");
 }
