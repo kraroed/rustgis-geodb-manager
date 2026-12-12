@@ -12,7 +12,9 @@ pub fn dispatch(req: &Request) -> Result<Value> {
         ("command", "status") => status(),
         ("command", "browser-state") => browser_state(),
         ("command", "browser-map-layer") => browser_map_layer(req),
+        ("command", "browser-select") => browser_select(req),
         ("command", "browser-catalog") => browser_catalog(req),
+        ("command", "browser-convert") => browser_convert(req),
         ("command", "browser-load") => browser_load(req),
         ("tool", "inspect") => inspect(req),
         ("tool", "load-layer") => load_layer(req),
@@ -209,6 +211,29 @@ fn panel_values(req: &Request) -> &Value {
         .unwrap_or(&req.panel)
 }
 
+fn panel_form_text(req: &Request, form: &str, field: &str) -> Option<String> {
+    let values = panel_values(req);
+    nonempty_text(values.get(form).and_then(|v| v.get(field)))
+        .or_else(|| nonempty_text(req.params.get(form).and_then(|v| v.get(field))))
+        .or_else(|| nonempty_text(values.get(field)))
+        .or_else(|| nonempty_text(req.params.get(field)))
+        // Be tolerant of host adapters that wrap form values differently.
+        // Field ids are unique within this panel, so a recursive fallback is unambiguous.
+        .or_else(|| find_text_field(values, field))
+        .or_else(|| find_text_field(&req.params, field))
+}
+
+fn find_text_field(value: &Value, field: &str) -> Option<String> {
+    match value {
+        Value::Object(object) => {
+            nonempty_text(object.get(field))
+                .or_else(|| object.values().find_map(|child| find_text_field(child, field)))
+        }
+        Value::Array(items) => items.iter().find_map(|child| find_text_field(child, field)),
+        _ => None,
+    }
+}
+
 fn nonempty_text(value: Option<&Value>) -> Option<String> {
     value.and_then(Value::as_str)
         .map(str::trim)
@@ -366,12 +391,71 @@ fn browser_catalog(req: &Request) -> Result<Value> {
     protocol::call("host.setSettings", json!({"values":{"geodb_browser_path":path}}))?;
     let (nodes, features, tables) = catalog_nodes(&source)?;
     Ok(json!({"panel":{
-        "values":{"source":{"path":path},"catalog":null},
+        "values":{"catalog":null},
         "items":{
             "catalog":{"nodes":nodes},
             "catalog-status":{"text":format!("Found {features} feature layer(s) and {tables} attribute table(s) in {}.", source.display())}
         }
     }}))
+}
+
+/// Keeps selection and actions tied to the one Browser catalog tree.
+fn browser_select(req: &Request) -> Result<Value> {
+    let selected = panel_values(req).get("catalog").and_then(Value::as_str)
+        .or_else(|| req.params.get("catalog").and_then(Value::as_str));
+    let details = match selected {
+        Some(value) => match value.split_once(':') {
+            Some(("layer", name)) => format!("Feature layer: {}\nReady to load or convert.", name),
+            Some(("table", name)) => format!("Attribute table: {}\nReady to load or convert.", name),
+            _ => "Select a feature layer or attribute table, not a catalog heading.".to_string(),
+        },
+        None => "Select a feature layer or attribute table.".to_string(),
+    };
+    Ok(json!({"panel":{"items":{"catalog-selection":{"text":details}}}}))
+}
+
+/// Converts the item selected from the Browser catalog without requiring its name to be typed.
+/// The source dataset is the same saved catalog source; output options remain explicit.
+fn browser_convert(req: &Request) -> Result<Value> {
+    let values = panel_values(req);
+    let selected = values.get("catalog").and_then(Value::as_str)
+        .or_else(|| req.params.get("catalog").and_then(Value::as_str))
+        .ok_or_else(|| anyhow::anyhow!("Select a feature layer or attribute table in the catalog first."))?;
+    let (kind, layer) = selected.split_once(':')
+        .ok_or_else(|| anyhow::anyhow!("The selected catalog item is invalid. Reload the catalog."))?;
+    if kind != "layer" && kind != "table" {
+        bail!("Select a catalog item, not a heading.");
+    }
+    validate_name("layer", layer)?;
+    let source = PathBuf::from(saved_browser_path()?
+        .ok_or_else(|| anyhow::anyhow!("Load a dataset catalog first."))?);
+    if !source.exists() {
+        bail!("The catalog source no longer exists. Load the catalog again.");
+    }
+    let out_path = PathBuf::from(panel_form_text(req, "convert-options", "out_path")
+        .ok_or_else(|| anyhow::anyhow!("Enter an output dataset path first."))?);
+    let out_table = panel_form_text(req, "convert-options", "out_table").unwrap_or_else(|| layer.to_string());
+    validate_name("layer", &out_table)?;
+    let mode = WriteMode::parse(&panel_form_text(req, "convert-options", "mode").unwrap_or_else(|| "create".into()))?;
+    let keep_int64 = values.get("convert-options").and_then(|v| v.get("keep_int64")).and_then(Value::as_bool)
+        .or_else(|| req.params.get("convert-options").and_then(|v| v.get("keep_int64")).and_then(Value::as_bool))
+        .or_else(|| req.params.get("keep_int64").and_then(Value::as_bool)).unwrap_or(false);
+    let confirm = values.get("convert-options").and_then(|v| v.get("confirm")).and_then(Value::as_bool)
+        .or_else(|| req.params.get("convert-options").and_then(|v| v.get("confirm")).and_then(Value::as_bool))
+        .or_else(|| req.params.get("confirm").and_then(Value::as_bool)).unwrap_or(false);
+    let mut messages = Vec::new();
+    if mode == WriteMode::Replace {
+        if !confirm {
+            bail!("replace needs the 'Confirm replace' box ticked");
+        }
+        if out_path.exists() {
+            messages.push(backup_note(backup(&out_path)?));
+        }
+    }
+    let report = backend::gdal_cli::copy_layer(&source, layer, &out_path, &out_table, mode, keep_int64)?;
+    messages.push(format!("Copied {} feature(s) from {layer} to {out_table} in {}", report.features, out_path.display()));
+    messages.extend(report.notes);
+    Ok(json!({"panel":{"items":{"convert-status":{"text":messages.join("\n")}}}}))
 }
 
 fn browser_load(req: &Request) -> Result<Value> {
@@ -639,6 +723,53 @@ mod backup_tests {
         assert_eq!(fs::read(first).unwrap(), b"original");
         assert_eq!(fs::read(second).unwrap(), b"changed");
         assert!(source.is_file());
+    }
+}
+
+#[cfg(test)]
+mod browser_path_tests {
+    use super::*;
+
+    fn request(params: Value, panel: Value) -> Request {
+        Request {
+            abi: 1,
+            kind: "command".into(),
+            id: "browser-catalog".into(),
+            params,
+            layers: Default::default(),
+            lang: String::new(),
+            panel,
+        }
+    }
+
+    #[test]
+    fn browser_path_reads_native_command_dialog_parameter() {
+        let req = request(json!({"path":r"C:\data\roads.gpkg"}), json!({}));
+        assert_eq!(browser_path(&req).as_deref(), Some(r"C:\data\roads.gpkg"));
+    }
+
+    #[test]
+    fn browser_path_reads_persisted_panel_form_value_for_compatibility() {
+        let req = request(json!({}), json!({"values":{"source":{"path":"/data/roads.gpkg"}}}));
+        assert_eq!(browser_path(&req).as_deref(), Some("/data/roads.gpkg"));
+    }
+
+    #[test]
+    fn conversion_path_reads_form_value_from_panel_values() {
+        let req = request(
+            json!({}),
+            json!({"values":{"convert-options":{"out_path":r"C:\\data\\export.gpkg"}}}),
+        );
+        assert_eq!(panel_form_text(&req, "convert-options", "out_path").as_deref(), Some(r"C:\\data\\export.gpkg"));
+    }
+
+    #[test]
+    fn conversion_path_finds_form_field_in_wrapped_panel_values() {
+        let req = request(
+            json!({}),
+            json!({"values":{"forms":{"convert-options":{"fields":{"out_path":"/data/export.gpkg"}}}}}),
+        );
+        assert_eq!(panel_form_text(&req, "convert-options", "out_path").as_deref(), Some("/data/export.gpkg"));
     }
 }
 

@@ -42,12 +42,24 @@
     {
       "id": "browser-catalog",
       "label": "Load Geodatabase Catalog",
-      "help": "Discover layers and attribute tables in the selected dataset."
+      "help": "Discover layers and attribute tables in the selected dataset.",
+      "params": "path: dataset file or .gdb folder path from the Browser panel"
     },
     {
       "id": "browser-load",
       "label": "Load Selected Dataset Item",
       "help": "Load the selected layer or attribute table into the map."
+    },
+    {
+      "id": "browser-convert",
+      "label": "Convert Selected Catalog Item",
+      "help": "Convert the selected layer or table from the Browser catalog to an output dataset.",
+      "params": "selected catalog item plus output options in the Geodatabase Browser panel"
+    },
+    {
+      "id": "browser-select",
+      "label": "Select Browser Catalog Item",
+      "help": "Show details and prepare actions for the selected catalog item."
     }
   ],
   "tools": [
@@ -377,19 +389,19 @@
   "panel": {
     "title": "Geodatabase Browser",
     "icon": "database",
-    "help": "Browse geodatabases and inspect layers already loaded in the current map.",
+    "help": "Browse geodatabases, inspect loaded map layers, and convert a selected catalog item without typing its layer name.",
     "state": "browser-state",
     "items": [
       {
         "kind": "form",
         "id": "source",
-        "command": "browser-catalog",
+        "label": "Catalog source",
         "fields": [
           {
             "id": "path",
+            "label": "Dataset path",
             "kind": "text",
-            "label": "Dataset file or .gdb folder path",
-            "help": "Enter the full path to a GeoPackage, Shapefile, or File Geodatabase folder.",
+            "help": "Enter a GeoPackage, Shapefile, or .gdb folder path.",
             "required": true
           }
         ]
@@ -404,13 +416,80 @@
         "kind": "text",
         "id": "catalog-status",
         "label": "Catalog status",
-        "text": "Enter a dataset path and load its catalog."
+        "text": "Click Load Catalog and enter a dataset path."
       },
       {
         "kind": "tree",
         "id": "catalog",
-        "command": "browser-load",
+        "command": "browser-select",
         "search": true
+      },
+      {
+        "kind": "text",
+        "id": "catalog-selection",
+        "label": "Selected catalog item",
+        "text": "Select a feature layer or attribute table."
+      },
+      {
+        "kind": "button",
+        "id": "load-selected",
+        "command": "browser-load",
+        "label": "Load Selected Item"
+      },
+      {
+        "kind": "form",
+        "id": "convert-options",
+        "label": "Convert selected item",
+        "fields": [
+          {
+            "id": "out_path",
+            "label": "Output dataset path",
+            "kind": "text",
+            "help": "Enter a destination such as C:\\data\\export.gpkg.",
+            "required": true
+          },
+          {
+            "id": "out_table",
+            "label": "Output layer name",
+            "kind": "text",
+            "help": "Leave blank to keep the source name."
+          },
+          {
+            "id": "mode",
+            "label": "If output exists",
+            "kind": "select",
+            "choices": [
+              "create",
+              "append",
+              "replace"
+            ],
+            "default": "create"
+          },
+          {
+            "id": "keep_int64",
+            "label": "Keep 64-bit integers (File Geodatabase only)",
+            "kind": "checkbox",
+            "default": false
+          },
+          {
+            "id": "confirm",
+            "label": "Confirm replace (a .bak copy is made first)",
+            "kind": "checkbox",
+            "default": false
+          }
+        ]
+      },
+      {
+        "kind": "button",
+        "id": "convert-selected",
+        "command": "browser-convert",
+        "label": "Convert Selected Item"
+      },
+      {
+        "kind": "text",
+        "id": "convert-status",
+        "label": "Conversion status",
+        "text": "Select a catalog item and enter an output path."
       },
       {
         "kind": "text",
