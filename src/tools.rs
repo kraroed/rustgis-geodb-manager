@@ -354,7 +354,7 @@ fn browser_state() -> Result<Value> {
         None => (Vec::new(), "Enter a dataset path and click Load Catalog.".to_string())
     };
     Ok(json!({"panel":{
-        "values":{"catalog":null},
+        "values":{"source":{"path":path},"catalog":null},
         "items":{
             "catalog":{"nodes":nodes},
             "catalog-status":{"text":message},
