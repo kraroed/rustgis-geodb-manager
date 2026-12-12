@@ -12,6 +12,7 @@ pub fn dispatch(req: &Request) -> Result<Value> {
         ("command", "status") => status(),
         ("command", "browser-state") => browser_state(),
         ("command", "browser-map-layer") => browser_map_layer(req),
+        ("command", "browser-select") => browser_select(req),
         ("command", "browser-catalog") => browser_catalog(req),
         ("command", "browser-convert") => browser_convert(req),
         ("command", "browser-load") => browser_load(req),
@@ -356,7 +357,6 @@ fn browser_state() -> Result<Value> {
         "values":{"source":{"path":path},"catalog":null},
         "items":{
             "catalog":{"nodes":nodes},
-            "convert-catalog":{"nodes":nodes},
             "catalog-status":{"text":message},
             "map-layers":{"nodes":map_nodes},
             "map-layers-status":{"text":map_message},
@@ -385,13 +385,28 @@ fn browser_catalog(req: &Request) -> Result<Value> {
     }}))
 }
 
+/// Keeps selection and actions tied to the one Browser catalog tree.
+fn browser_select(req: &Request) -> Result<Value> {
+    let selected = panel_values(req).get("catalog").and_then(Value::as_str)
+        .or_else(|| req.params.get("catalog").and_then(Value::as_str));
+    let details = match selected {
+        Some(value) => match value.split_once(':') {
+            Some(("layer", name)) => format!("Feature layer: {}\\nReady to load or convert.", name),
+            Some(("table", name)) => format!("Attribute table: {}\\nReady to load or convert.", name),
+            _ => "Select a feature layer or attribute table, not a catalog heading.".to_string(),
+        },
+        None => "Select a feature layer or attribute table.".to_string(),
+    };
+    Ok(json!({"panel":{"items":{"catalog-selection":{"text":details}}}}))
+}
+
 /// Converts the item selected from the Browser catalog without requiring its name to be typed.
 /// The source dataset is the same saved catalog source; output options remain explicit.
 fn browser_convert(req: &Request) -> Result<Value> {
     let values = panel_values(req);
-    let selected = values.get("convert-catalog").and_then(Value::as_str)
-        .or_else(|| req.params.get("convert-catalog").and_then(Value::as_str))
-        .ok_or_else(|| anyhow::anyhow!("Select a feature layer or attribute table in the conversion catalog first."))?;
+    let selected = values.get("catalog").and_then(Value::as_str)
+        .or_else(|| req.params.get("catalog").and_then(Value::as_str))
+        .ok_or_else(|| anyhow::anyhow!("Select a feature layer or attribute table in the catalog first."))?;
     let (kind, layer) = selected.split_once(':')
         .ok_or_else(|| anyhow::anyhow!("The selected catalog item is invalid. Reload the catalog."))?;
     if kind != "layer" && kind != "table" {
