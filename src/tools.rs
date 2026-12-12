@@ -11,6 +11,7 @@ pub fn dispatch(req: &Request) -> Result<Value> {
     match (req.kind.as_str(), req.id.as_str()) {
         ("command", "status") => status(),
         ("command", "browser-state") => browser_state(),
+        ("command", "browser-map-layer") => browser_map_layer(req),
         ("command", "browser-catalog") => browser_catalog(req),
         ("command", "browser-load") => browser_load(req),
         ("tool", "inspect") => inspect(req),
@@ -266,8 +267,74 @@ fn catalog_nodes(path: &Path) -> Result<(Vec<Value>, usize, usize)> {
     Ok((roots, feature_count, table_count))
 }
 
+/// Converts RustGIS's current project layer list into searchable panel tree nodes.
+fn map_layer_nodes(layers: &Value) -> (Vec<Value>, String) {
+    let Some(items) = layers.as_array() else {
+        return (Vec::new(), "RustGIS did not return a map layer list.".to_string());
+    };
+    let mut nodes = Vec::new();
+    for layer in items {
+        let id = layer.get("id").and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| layer.get("id").and_then(Value::as_i64).map(|v| v.to_string()));
+        let Some(id) = id else { continue };
+        let name = layer.get("name").and_then(Value::as_str).unwrap_or("Unnamed layer");
+        let kind = if layer.get("raster").and_then(Value::as_bool) == Some(true) {
+            "Raster"
+        } else {
+            layer.get("geometry").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Vector/table")
+        };
+        let mut label = format!("{name} — {kind}");
+        if layer.get("visible").and_then(Value::as_bool) == Some(false) {
+            label.push_str(" (hidden)");
+        }
+        let mut node = json!({"id": format!("layer:{id}"), "label": label});
+        if let Some(count) = layer.get("features").and_then(Value::as_u64) {
+            node["count"] = json!(count);
+        }
+        nodes.push(node);
+    }
+    let count = nodes.len();
+    (nodes, format!("{count} map layer(s) currently loaded. Select a layer to view its details."))
+}
+
+fn browser_map_layer(req: &Request) -> Result<Value> {
+    let selected = panel_values(req).get("map-layers").and_then(Value::as_str)
+        .or_else(|| req.params.get("map-layers").and_then(Value::as_str))
+        .ok_or_else(|| anyhow::anyhow!("Select a map layer to view its details."))?;
+    let id = selected.strip_prefix("layer:")
+        .ok_or_else(|| anyhow::anyhow!("The selected map layer is invalid. Refresh the list."))?;
+    let layers = protocol::call("host.layers", json!({}))?;
+    let layer = layers.as_array().and_then(|items| items.iter().find(|item| {
+        item.get("id").and_then(Value::as_str) == Some(id)
+            || item.get("id").and_then(Value::as_i64).is_some_and(|v| v.to_string() == id)
+    })).ok_or_else(|| anyhow::anyhow!("That layer is no longer in the map. Refresh the list."))?;
+    let name = layer.get("name").and_then(Value::as_str).unwrap_or("Unnamed layer");
+    let kind = if layer.get("raster").and_then(Value::as_bool) == Some(true) {
+        "Raster"
+    } else {
+        layer.get("geometry").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Vector/table")
+    };
+    let count = layer.get("features").and_then(Value::as_u64).map(|n| n.to_string()).unwrap_or_else(|| "not reported".to_string());
+    let loaded = layer.get("loaded").and_then(Value::as_u64).map(|n| n.to_string()).unwrap_or_else(|| "not reported".to_string());
+    let crs = layer.get("crs").and_then(Value::as_str).unwrap_or("not reported");
+    let visibility = if layer.get("visible").and_then(Value::as_bool) == Some(false) { "Hidden" } else { "Visible" };
+    let group = layer.get("group").and_then(Value::as_str).unwrap_or("Ungrouped");
+    let fields = layer.get("fields").and_then(Value::as_array).map(|items| {
+        items.iter().map(|field| {
+            let name = field.get("name").and_then(Value::as_str).unwrap_or("?");
+            let ty = field.get("type").and_then(Value::as_str).unwrap_or("unknown type");
+            format!("{name} ({ty})")
+        }).collect::<Vec<_>>().join(", ")
+    }).filter(|s| !s.is_empty()).unwrap_or_else(|| "None reported".to_string());
+    let details = format!("{name}\nType: {kind}\nFeatures: {count}\nLoaded in memory: {loaded}\nCRS: {crs}\nVisibility: {visibility}\nGroup: {group}\nFields: {fields}");
+    Ok(json!({"panel":{"items":{"map-layer-details":{"text":details}}}}))
+}
+
 fn browser_state() -> Result<Value> {
     let path = saved_browser_path()?;
+    let map_layers = protocol::call("host.layers", json!({}))?;
+    let (map_nodes, map_message) = map_layer_nodes(&map_layers);
     let (nodes, message) = match path.as_deref() {
         Some(p) if Path::new(p).exists() => {
             let (nodes, features, tables) = catalog_nodes(Path::new(p))?;
@@ -280,7 +347,10 @@ fn browser_state() -> Result<Value> {
         "values":{"source":{"path":path},"catalog":null},
         "items":{
             "catalog":{"nodes":nodes},
-            "catalog-status":{"text":message}
+            "catalog-status":{"text":message},
+            "map-layers":{"nodes":map_nodes},
+            "map-layers-status":{"text":map_message},
+            "map-layer-details":{"text":"Select a map layer above to inspect its properties."}
         }
     }}))
 }
@@ -569,5 +639,32 @@ mod backup_tests {
         assert_eq!(fs::read(first).unwrap(), b"original");
         assert_eq!(fs::read(second).unwrap(), b"changed");
         assert!(source.is_file());
+    }
+}
+
+#[cfg(test)]
+mod browser_map_layer_tests {
+    use super::*;
+
+    #[test]
+    fn map_layer_nodes_include_names_geometry_counts_and_visibility() {
+        let layers = json!([
+            {"id":"roads-id","name":"Roads","raster":false,"geometry":"LineString","features":42,"visible":true},
+            {"id":"imagery-id","name":"Imagery","raster":true,"visible":false}
+        ]);
+        let (nodes, status) = map_layer_nodes(&layers);
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes[0]["id"], "layer:roads-id");
+        assert_eq!(nodes[0]["label"], "Roads — LineString");
+        assert_eq!(nodes[0]["count"], 42);
+        assert_eq!(nodes[1]["label"], "Imagery — Raster (hidden)");
+        assert!(status.contains("2 map layer(s)"));
+    }
+
+    #[test]
+    fn map_layer_nodes_ignore_entries_without_ids() {
+        let (nodes, status) = map_layer_nodes(&json!([{"name":"No id"}]));
+        assert!(nodes.is_empty());
+        assert!(status.contains("0 map layer(s)"));
     }
 }
