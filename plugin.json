@@ -43,16 +43,7 @@
       "id": "browser-catalog",
       "label": "Load Geodatabase Catalog",
       "help": "Discover layers and attribute tables in the selected dataset.",
-      "params": "path: dataset file or .gdb folder path",
-      "form": [
-        {
-          "name": "path",
-          "label": "Dataset path",
-          "kind": "text",
-          "help": "Enter a GeoPackage, Shapefile, or .gdb folder path.",
-          "required": true
-        }
-      ]
+      "params": "path: dataset file or .gdb folder path from the Browser panel"
     },
     {
       "id": "browser-load",
@@ -401,6 +392,20 @@
     "help": "Browse geodatabases, inspect loaded map layers, and convert a selected catalog item without typing its layer name.",
     "state": "browser-state",
     "items": [
+      {
+        "kind": "form",
+        "id": "source",
+        "label": "Catalog source",
+        "fields": [
+          {
+            "id": "path",
+            "label": "Dataset path",
+            "kind": "text",
+            "help": "Enter a GeoPackage, Shapefile, or .gdb folder path.",
+            "required": true
+          }
+        ]
+      },
       {
         "kind": "button",
         "id": "load-catalog",
