@@ -63,45 +63,12 @@
       "id": "browser-convert",
       "label": "Convert Selected Catalog Item",
       "help": "Convert the selected layer or table from the Browser catalog to an output dataset.",
-      "params": "convert-catalog selection plus out_path, out_table, mode, keep_int64, and confirm options",
-      "form": [
-        {
-          "name": "out_path",
-          "label": "Output dataset path",
-          "kind": "text",
-          "help": "For example, C:\\data\\export.gpkg or C:\\data\\export.shp.",
-          "required": true
-        },
-        {
-          "name": "out_table",
-          "label": "Output layer name (blank = source name)",
-          "kind": "text",
-          "required": false
-        },
-        {
-          "name": "mode",
-          "label": "If output exists",
-          "kind": "choice",
-          "choices": [
-            "create",
-            "append",
-            "replace"
-          ],
-          "default": "create"
-        },
-        {
-          "name": "keep_int64",
-          "label": "Keep 64-bit integers (File Geodatabase only)",
-          "kind": "bool",
-          "default": false
-        },
-        {
-          "name": "confirm",
-          "label": "Confirm replace (a .bak copy is made first)",
-          "kind": "bool",
-          "default": false
-        }
-      ]
+      "params": "selected catalog item plus output options in the Geodatabase Browser panel"
+    },
+    {
+      "id": "browser-select",
+      "label": "Select Browser Catalog Item",
+      "help": "Show details and prepare actions for the selected catalog item."
     }
   ],
   "tools": [
@@ -449,19 +416,63 @@
       {
         "kind": "tree",
         "id": "catalog",
-        "command": "browser-load",
+        "command": "browser-select",
         "search": true
       },
       {
         "kind": "text",
-        "id": "convert-help",
-        "label": "Convert from catalog",
-        "text": "Select an item below, set an output path, then convert."
+        "id": "catalog-selection",
+        "label": "Selected catalog item",
+        "text": "Select a feature layer or attribute table."
       },
       {
-        "kind": "tree",
-        "id": "convert-catalog",
-        "search": true
+        "kind": "button",
+        "id": "load-selected",
+        "command": "browser-load",
+        "label": "Load Selected Item"
+      },
+      {
+        "kind": "form",
+        "id": "convert-options",
+        "label": "Convert selected item",
+        "fields": [
+          {
+            "id": "out_path",
+            "label": "Output dataset path",
+            "kind": "text",
+            "help": "Enter a destination such as C:\\data\\export.gpkg.",
+            "required": true
+          },
+          {
+            "id": "out_table",
+            "label": "Output layer name",
+            "kind": "text",
+            "help": "Leave blank to keep the source name."
+          },
+          {
+            "id": "mode",
+            "label": "If output exists",
+            "kind": "select",
+            "choices": [
+              "create",
+              "append",
+              "replace"
+            ],
+            "default": "create"
+          },
+          {
+            "id": "keep_int64",
+            "label": "Keep 64-bit integers (File Geodatabase only)",
+            "kind": "checkbox",
+            "default": false
+          },
+          {
+            "id": "confirm",
+            "label": "Confirm replace (a .bak copy is made first)",
+            "kind": "checkbox",
+            "default": false
+          }
+        ]
       },
       {
         "kind": "button",
