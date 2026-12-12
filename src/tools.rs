@@ -698,6 +698,35 @@ mod backup_tests {
 }
 
 #[cfg(test)]
+mod browser_path_tests {
+    use super::*;
+
+    fn request(params: Value, panel: Value) -> Request {
+        Request {
+            abi: 1,
+            kind: "command".into(),
+            id: "browser-catalog".into(),
+            params,
+            layers: Default::default(),
+            lang: String::new(),
+            panel,
+        }
+    }
+
+    #[test]
+    fn browser_path_reads_native_command_dialog_parameter() {
+        let req = request(json!({"path":"C:\\\\data\\\\roads.gpkg"}), json!({}));
+        assert_eq!(browser_path(&req).as_deref(), Some("C:\\\\data\\\\roads.gpkg"));
+    }
+
+    #[test]
+    fn browser_path_reads_persisted_panel_form_value_for_compatibility() {
+        let req = request(json!({}), json!({"values":{"source":{"path":"/data/roads.gpkg"}}}));
+        assert_eq!(browser_path(&req).as_deref(), Some("/data/roads.gpkg"));
+    }
+}
+
+#[cfg(test)]
 mod browser_map_layer_tests {
     use super::*;
 
