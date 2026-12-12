@@ -32,7 +32,12 @@
     {
       "id": "browser-state",
       "label": "Geodatabase Browser State",
-      "help": "Restore the Geodatabase Browser panel."
+      "help": "Restore the Geodatabase Browser panel and refresh the current map layers."
+    },
+    {
+      "id": "browser-map-layer",
+      "label": "Show Map Layer Details",
+      "help": "Show details for a layer already loaded in the current map."
     },
     {
       "id": "browser-catalog",
@@ -372,7 +377,7 @@
   "panel": {
     "title": "Geodatabase Browser",
     "icon": "database",
-    "help": "Search and load feature layers and attribute tables from a geodatabase.",
+    "help": "Browse geodatabases and inspect layers already loaded in the current map.",
     "state": "browser-state",
     "items": [
       {
@@ -406,6 +411,30 @@
         "id": "catalog",
         "command": "browser-load",
         "search": true
+      },
+      {
+        "kind": "text",
+        "id": "map-layers-status",
+        "label": "Layers already in this map",
+        "text": "Open or refresh the panel to list current map layers."
+      },
+      {
+        "kind": "button",
+        "id": "refresh-map-layers",
+        "command": "browser-state",
+        "label": "Refresh Map Layers"
+      },
+      {
+        "kind": "tree",
+        "id": "map-layers",
+        "command": "browser-map-layer",
+        "search": true
+      },
+      {
+        "kind": "text",
+        "id": "map-layer-details",
+        "label": "Selected map layer details",
+        "text": "Select a map layer above to inspect its properties."
       }
     ]
   }
