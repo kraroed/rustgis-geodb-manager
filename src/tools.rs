@@ -376,10 +376,9 @@ fn browser_catalog(req: &Request) -> Result<Value> {
     protocol::call("host.setSettings", json!({"values":{"geodb_browser_path":path}}))?;
     let (nodes, features, tables) = catalog_nodes(&source)?;
     Ok(json!({"panel":{
-        "values":{"source":{"path":path},"catalog":null},
+        "values":{"catalog":null},
         "items":{
             "catalog":{"nodes":nodes},
-            "convert-catalog":{"nodes":nodes},
             "catalog-status":{"text":format!("Found {features} feature layer(s) and {tables} attribute table(s) in {}.", source.display())}
         }
     }}))
