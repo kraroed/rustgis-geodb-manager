@@ -48,6 +48,11 @@
       "id": "browser-load",
       "label": "Load Selected Dataset Item",
       "help": "Load the selected layer or attribute table into the map."
+    },
+    {
+      "id": "browser-convert",
+      "label": "Convert Selected Catalog Item",
+      "help": "Convert the selected layer or table from the Browser catalog to an output dataset."
     }
   ],
   "tools": [
@@ -377,7 +382,7 @@
   "panel": {
     "title": "Geodatabase Browser",
     "icon": "database",
-    "help": "Browse geodatabases and inspect layers already loaded in the current map.",
+    "help": "Browse geodatabases, inspect loaded map layers, and convert a selected catalog item without typing its layer name.",
     "state": "browser-state",
     "items": [
       {
@@ -411,6 +416,73 @@
         "id": "catalog",
         "command": "browser-load",
         "search": true
+      },
+      {
+        "kind": "text",
+        "id": "convert-help",
+        "label": "Convert from catalog",
+        "text": "Select an item below, set an output path, then convert."
+      },
+      {
+        "kind": "tree",
+        "id": "convert-catalog",
+        "command": "browser-convert",
+        "search": true
+      },
+      {
+        "kind": "form",
+        "id": "convert-options",
+        "command": "browser-convert",
+        "fields": [
+          {
+            "id": "out_path",
+            "kind": "text",
+            "label": "Output dataset path",
+            "help": "For example, C:\\\\data\\\\export.gpkg or C:\\\\data\\\\export.shp.",
+            "required": true
+          },
+          {
+            "id": "out_table",
+            "kind": "text",
+            "label": "Output layer name (blank = source name)",
+            "required": false
+          },
+          {
+            "id": "mode",
+            "kind": "choice",
+            "label": "If output exists",
+            "choices": [
+              "create",
+              "append",
+              "replace"
+            ],
+            "default": "create"
+          },
+          {
+            "id": "keep_int64",
+            "kind": "bool",
+            "label": "Keep 64-bit integers (File Geodatabase only)",
+            "default": false
+          },
+          {
+            "id": "confirm",
+            "kind": "bool",
+            "label": "Confirm replace (a .bak copy is made first)",
+            "default": false
+          }
+        ]
+      },
+      {
+        "kind": "button",
+        "id": "convert-selected",
+        "command": "browser-convert",
+        "label": "Convert Selected Item"
+      },
+      {
+        "kind": "text",
+        "id": "convert-status",
+        "label": "Conversion status",
+        "text": "Select a catalog item and enter an output path."
       },
       {
         "kind": "text",
