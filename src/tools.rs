@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 pub fn dispatch(req: &Request) -> Result<Value> {
     match (req.kind.as_str(), req.id.as_str()) {
         ("command", "status") => status(),
+        ("command", "browser-state") => browser_state(),
+        ("command", "browser-catalog") => browser_catalog(req),
+        ("command", "browser-load") => browser_load(req),
         ("tool", "inspect") => inspect(req),
         ("tool", "load-layer") => load_layer(req),
         ("tool", "write-layer") => write_layer(req),
@@ -194,6 +197,126 @@ fn feature_count(fc: &Value) -> usize {
     fc.get("features").and_then(Value::as_array).map_or(0, Vec::len)
 }
 
+
+/// Reads a panel value, accepting both the full ABI panel envelope and the
+/// flattened panel parameter form used by widget commands.
+fn panel_values(req: &Request) -> &Value {
+    req.panel.get("values")
+        .or_else(|| req.params.get("panel").and_then(|p| p.get("values")))
+        .or_else(|| req.params.get("panel"))
+        .unwrap_or(&req.panel)
+}
+
+fn browser_path(req: &Request) -> Option<String> {
+    let values = panel_values(req);
+    values.get("source").and_then(|v| v.get("path"))
+        .or_else(|| values.get("path"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn saved_browser_path() -> Result<Option<String>> {
+    let settings = protocol::call("host.settings", json!({}))?;
+    Ok(settings.get("geodb_browser_path").and_then(Value::as_str).map(str::to_string))
+}
+
+fn catalog_nodes(path: &Path) -> Result<(Vec<Value>, usize, usize)> {
+    let layers = backend::open(path).list_layers(path)?;
+    let mut feature_nodes = Vec::new();
+    let mut table_nodes = Vec::new();
+    for layer in layers {
+        let is_feature = layer.geometry.as_ref().is_some_and(|g| !g.trim().is_empty());
+        let label = if is_feature {
+            format!("{} — {}", layer.name, layer.geometry.as_deref().unwrap_or("Feature"))
+        } else {
+            format!("{} — Attribute table", layer.name)
+        };
+        let mut node = json!({
+            "id": format!("{}:{}", if is_feature { "layer" } else { "table" }, layer.name),
+            "label": label
+        });
+        if let Some(count) = layer.features {
+            node["count"] = json!(count);
+        }
+        if is_feature { feature_nodes.push(node); } else { table_nodes.push(node); }
+    }
+    let feature_count = feature_nodes.len();
+    let table_count = table_nodes.len();
+    let mut roots = Vec::new();
+    if !feature_nodes.is_empty() {
+        roots.push(json!({"id":"__feature_layers","label":"Feature Layers","count":feature_count,"children":feature_nodes}));
+    }
+    if !table_nodes.is_empty() {
+        roots.push(json!({"id":"__attribute_tables","label":"Attribute Tables","count":table_count,"children":table_nodes}));
+    }
+    Ok((roots, feature_count, table_count))
+}
+
+fn browser_state() -> Result<Value> {
+    let path = saved_browser_path()?;
+    let (nodes, message) = match path.as_deref() {
+        Some(p) if Path::new(p).exists() => {
+            let (nodes, features, tables) = catalog_nodes(Path::new(p))?;
+            (nodes, format!("{} feature layer(s), {} attribute table(s) — {}", features, tables, p))
+        }
+        Some(p) => (Vec::new(), format!("Previous dataset not found: {p}. Enter a new path.")),
+        None => (Vec::new(), "Enter a dataset path and click Load Catalog.".to_string())
+    };
+    Ok(json!({"panel":{
+        "values":{"source":{"path":path},"catalog":null},
+        "items":{
+            "catalog":{"nodes":nodes},
+            "catalog-status":{"text":message}
+        }
+    }}))
+}
+
+fn browser_catalog(req: &Request) -> Result<Value> {
+    let path = browser_path(req)
+        .or(saved_browser_path()?)
+        .ok_or_else(|| anyhow::anyhow!("Enter a dataset file path or a .gdb folder path first."))?;
+    let source = PathBuf::from(&path);
+    if !source.exists() {
+        bail!("'{}' does not exist", source.display());
+    }
+    protocol::call("host.setSettings", json!({"values":{"geodb_browser_path":path}}))?;
+    let (nodes, features, tables) = catalog_nodes(&source)?;
+    Ok(json!({"panel":{
+        "values":{"source":{"path":path},"catalog":null},
+        "items":{
+            "catalog":{"nodes":nodes},
+            "catalog-status":{"text":format!("Found {features} feature layer(s) and {tables} attribute table(s) in {}.", source.display())}
+        }
+    }}))
+}
+
+fn browser_load(req: &Request) -> Result<Value> {
+    let values = panel_values(req);
+    let selected = values.get("catalog").and_then(Value::as_str)
+        .or_else(|| req.params.get("catalog").and_then(Value::as_str))
+        .ok_or_else(|| anyhow::anyhow!("Select a feature layer or attribute table in the catalog first."))?;
+    let (kind, name) = selected.split_once(':')
+        .ok_or_else(|| anyhow::anyhow!("The selected catalog item is invalid. Reload the catalog."))?;
+    if kind != "layer" && kind != "table" {
+        bail!("Select an item, not a catalog heading.");
+    }
+    validate_name("layer", name)?;
+    let path = saved_browser_path()?
+        .ok_or_else(|| anyhow::anyhow!("Load a dataset catalog first."))?;
+    let source = PathBuf::from(path);
+    if !source.exists() {
+        bail!("The catalog source no longer exists. Load the catalog again.");
+    }
+    let geojson = backend::open(&source).load_geojson(&source, name)?;
+    protocol::call("host.addLayer", json!({"name":name,"geojson":geojson}))?;
+    let kind_label = if kind == "layer" { "feature layer" } else { "attribute table" };
+    let message = format!("Loaded {kind_label} '{name}' into the map.");
+    protocol::call("host.notify", json!({"text":message}))?;
+    Ok(json!({"panel":{"items":{"catalog-status":{"text":message}}}}))
+}
+
 fn status() -> Result<Value> {
     let layers = protocol::call("host.layers", json!({}))?;
     let n = layers.as_array().map_or(0, Vec::len);
@@ -345,6 +468,7 @@ mod backup_tests {
             params,
             layers: std::collections::HashMap::new(),
             lang: "en".into(),
+            panel: serde_json::Value::Null,
         }
     }
 
