@@ -198,8 +198,9 @@ fn feature_count(fc: &Value) -> usize {
 }
 
 
-/// Reads a panel value, accepting both the full ABI panel envelope and the
-/// flattened panel parameter form used by widget commands.
+/// Reads panel values from the ABI envelope or the parameter form used by
+/// command invocations. RustGIS panel forms are nested under their widget id
+/// (here "source"), while some callers flatten the form fields.
 fn panel_values(req: &Request) -> &Value {
     req.panel.get("values")
         .or_else(|| req.params.get("panel").and_then(|p| p.get("values")))
@@ -207,14 +208,25 @@ fn panel_values(req: &Request) -> &Value {
         .unwrap_or(&req.panel)
 }
 
-fn browser_path(req: &Request) -> Option<String> {
-    let values = panel_values(req);
-    values.get("source").and_then(|v| v.get("path"))
-        .or_else(|| values.get("path"))
-        .and_then(Value::as_str)
+fn nonempty_text(value: Option<&Value>) -> Option<String> {
+    value.and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
+}
+
+fn browser_path(req: &Request) -> Option<String> {
+    let values = panel_values(req);
+
+    // Canonical panel ABI: panel.values.source.path (form widget "source",
+    // field "path"). Also accept direct panel.values.path for older callers.
+    nonempty_text(values.get("source").and_then(|v| v.get("path")))
+        .or_else(|| nonempty_text(values.get("path")))
+        // Some host command adapters expose the form object directly.
+        .or_else(|| nonempty_text(values.get("source")))
+        // Compatibility with command adapters that put widget values in params.
+        .or_else(|| nonempty_text(req.params.get("source").and_then(|v| v.get("path"))))
+        .or_else(|| nonempty_text(req.params.get("path")))
 }
 
 fn saved_browser_path() -> Result<Option<String>> {
