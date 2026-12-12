@@ -217,6 +217,21 @@ fn panel_form_text(req: &Request, form: &str, field: &str) -> Option<String> {
         .or_else(|| nonempty_text(req.params.get(form).and_then(|v| v.get(field))))
         .or_else(|| nonempty_text(values.get(field)))
         .or_else(|| nonempty_text(req.params.get(field)))
+        // Be tolerant of host adapters that wrap form values differently.
+        // Field ids are unique within this panel, so a recursive fallback is unambiguous.
+        .or_else(|| find_text_field(values, field))
+        .or_else(|| find_text_field(&req.params, field))
+}
+
+fn find_text_field(value: &Value, field: &str) -> Option<String> {
+    match value {
+        Value::Object(object) => {
+            nonempty_text(object.get(field))
+                .or_else(|| object.values().find_map(|child| find_text_field(child, field)))
+        }
+        Value::Array(items) => items.iter().find_map(|child| find_text_field(child, field)),
+        _ => None,
+    }
 }
 
 fn nonempty_text(value: Option<&Value>) -> Option<String> {
@@ -737,6 +752,24 @@ mod browser_path_tests {
     fn browser_path_reads_persisted_panel_form_value_for_compatibility() {
         let req = request(json!({}), json!({"values":{"source":{"path":"/data/roads.gpkg"}}}));
         assert_eq!(browser_path(&req).as_deref(), Some("/data/roads.gpkg"));
+    }
+
+    #[test]
+    fn conversion_path_reads_form_value_from_panel_values() {
+        let req = request(
+            json!({}),
+            json!({"values":{"convert-options":{"out_path":r"C:\\data\\export.gpkg"}}}),
+        );
+        assert_eq!(panel_form_text(&req, "convert-options", "out_path").as_deref(), Some(r"C:\\data\\export.gpkg"));
+    }
+
+    #[test]
+    fn conversion_path_finds_form_field_in_wrapped_panel_values() {
+        let req = request(
+            json!({}),
+            json!({"values":{"forms":{"convert-options":{"fields":{"out_path":"/data/export.gpkg"}}}}}),
+        );
+        assert_eq!(panel_form_text(&req, "convert-options", "out_path").as_deref(), Some("/data/export.gpkg"));
     }
 }
 
