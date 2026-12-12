@@ -715,8 +715,8 @@ mod browser_path_tests {
 
     #[test]
     fn browser_path_reads_native_command_dialog_parameter() {
-        let req = request(json!({"path":"C:\\\\data\\\\roads.gpkg"}), json!({}));
-        assert_eq!(browser_path(&req).as_deref(), Some("C:\\\\data\\\\roads.gpkg"));
+        let req = request(json!({"path":r"C:\data\roads.gpkg"}), json!({}));
+        assert_eq!(browser_path(&req).as_deref(), Some(r"C:\data\roads.gpkg"));
     }
 
     #[test]
