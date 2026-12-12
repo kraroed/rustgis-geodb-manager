@@ -390,8 +390,8 @@ fn browser_select(req: &Request) -> Result<Value> {
         .or_else(|| req.params.get("catalog").and_then(Value::as_str));
     let details = match selected {
         Some(value) => match value.split_once(':') {
-            Some(("layer", name)) => format!("Feature layer: {}\\nReady to load or convert.", name),
-            Some(("table", name)) => format!("Attribute table: {}\\nReady to load or convert.", name),
+            Some(("layer", name)) => format!("Feature layer: {}\nReady to load or convert.", name),
+            Some(("table", name)) => format!("Attribute table: {}\nReady to load or convert.", name),
             _ => "Select a feature layer or attribute table, not a catalog heading.".to_string(),
         },
         None => "Select a feature layer or attribute table.".to_string(),
@@ -440,7 +440,7 @@ fn browser_convert(req: &Request) -> Result<Value> {
     let report = backend::gdal_cli::copy_layer(&source, layer, &out_path, &out_table, mode, keep_int64)?;
     messages.push(format!("Copied {} feature(s) from {layer} to {out_table} in {}", report.features, out_path.display()));
     messages.extend(report.notes);
-    Ok(json!({"panel":{"items":{"convert-status":{"text":messages.join("\\n")}}}}))
+    Ok(json!({"panel":{"items":{"convert-status":{"text":messages.join("\n")}}}}))
 }
 
 fn browser_load(req: &Request) -> Result<Value> {
