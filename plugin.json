@@ -393,23 +393,17 @@
           {
             "id": "path",
             "kind": "text",
-            "label": "Dataset file or .gdb folder path",
-            "help": "Enter the full path to a GeoPackage, Shapefile, or File Geodatabase folder.",
+            "label": "Dataset path (loads when you leave the field)",
+            "help": "Enter a GeoPackage, Shapefile, or .gdb folder path, then press Enter or click elsewhere. The catalog loads automatically.",
             "required": true
           }
         ]
       },
       {
-        "kind": "button",
-        "id": "load-catalog",
-        "command": "browser-catalog",
-        "label": "Load Catalog"
-      },
-      {
         "kind": "text",
         "id": "catalog-status",
         "label": "Catalog status",
-        "text": "Enter a dataset path and load its catalog."
+        "text": "Enter a dataset path above. The catalog loads when you press Enter or leave the path field."
       },
       {
         "kind": "tree",
