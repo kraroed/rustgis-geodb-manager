@@ -123,6 +123,57 @@ fn need_gdal() -> bool {
     false
 }
 
+// ------------------------------------------------------ browser panel values
+
+fn browser_catalog(request: Value) -> Value {
+    run(request)
+}
+
+fn assert_browser_catalog_loaded(resp: &Value) {
+    let status = resp["ok"]["panel"]["items"]["catalog-status"]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("expected catalog status, got {resp}"));
+    assert!(status.contains("Found 1 feature layer(s)"), "{status}");
+    assert!(resp["ok"]["panel"]["items"]["catalog"]["nodes"][0]["children"][0]["label"]
+        .as_str().unwrap().starts_with("buildings"), "{resp}");
+}
+
+#[test]
+fn browser_catalog_reads_canonical_nested_panel_form_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.gpkg");
+    make_gpkg(&db);
+    let resp = browser_catalog(json!({
+        "abi": 1, "kind": "command", "id": "browser-catalog", "params": {},
+        "panel": {"values": {"source": {"path": s(&db)}}}
+    }));
+    assert_browser_catalog_loaded(&resp);
+}
+
+#[test]
+fn browser_catalog_reads_panel_values_in_command_params() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.gpkg");
+    make_gpkg(&db);
+    let resp = browser_catalog(json!({
+        "abi": 1, "kind": "command", "id": "browser-catalog",
+        "params": {"panel": {"source": {"path": s(&db)}}}
+    }));
+    assert_browser_catalog_loaded(&resp);
+}
+
+#[test]
+fn browser_catalog_reads_flattened_form_parameters() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.gpkg");
+    make_gpkg(&db);
+    let resp = browser_catalog(json!({
+        "abi": 1, "kind": "command", "id": "browser-catalog",
+        "params": {"source": {"path": s(&db)}}
+    }));
+    assert_browser_catalog_loaded(&resp);
+}
+
 // ---------------------------------------------------------------- protocol
 
 #[test]
