@@ -234,6 +234,42 @@ fn find_text_field(value: &Value, field: &str) -> Option<String> {
     }
 }
 
+/// Reports only structural field names when the Browser form value is missing.
+/// Never includes entered paths or any other user-supplied field contents.
+fn conversion_path_diagnostic(req: &Request) -> String {
+    fn keys(value: Option<&Value>) -> String {
+        value.and_then(Value::as_object)
+            .map(|object| {
+                let mut names: Vec<_> = object.keys().cloned().collect();
+                names.sort();
+                if names.is_empty() { "(none)".to_string() } else { names.join(", ") }
+            })
+            .unwrap_or_else(|| "(not an object)".to_string())
+    }
+
+    fn form_fields(value: Option<&Value>) -> String {
+        let form = value.and_then(Value::as_object)
+            .and_then(|values| values.get("convert-options"))
+            .and_then(Value::as_object);
+        form.map(|fields| {
+            let mut names: Vec<_> = fields.keys().cloned().collect();
+            names.sort();
+            if names.is_empty() { "(none)".to_string() } else { names.join(", ") }
+        }).unwrap_or_else(|| "(convert-options form not present)".to_string())
+    }
+
+    let values = req.panel.get("values");
+    let params_panel = req.params.get("panel");
+    format!(
+        "Enter an output dataset path first. Diagnostic (field names only): panel keys [{}]; panel.values keys [{}]; convert-options fields [{}]; params keys [{}]; params.panel keys [{}].",
+        keys(Some(&req.panel)),
+        keys(values),
+        form_fields(values),
+        keys(Some(&req.params)),
+        keys(params_panel)
+    )
+}
+
 fn nonempty_text(value: Option<&Value>) -> Option<String> {
     value.and_then(Value::as_str)
         .map(str::trim)
@@ -432,8 +468,9 @@ fn browser_convert(req: &Request) -> Result<Value> {
     if !source.exists() {
         bail!("The catalog source no longer exists. Load the catalog again.");
     }
-    let out_path = PathBuf::from(panel_form_text(req, "convert-options", "out_path")
-        .ok_or_else(|| anyhow::anyhow!("Enter an output dataset path first."))?);
+    let out_path_text = panel_form_text(req, "convert-options", "out_path")
+        .ok_or_else(|| anyhow::anyhow!("{}", conversion_path_diagnostic(req)))?;
+    let out_path = PathBuf::from(out_path_text);
     let out_table = panel_form_text(req, "convert-options", "out_table").unwrap_or_else(|| layer.to_string());
     validate_name("layer", &out_table)?;
     let mode = WriteMode::parse(&panel_form_text(req, "convert-options", "mode").unwrap_or_else(|| "create".into()))?;
@@ -761,6 +798,19 @@ mod browser_path_tests {
             json!({"values":{"convert-options":{"out_path":r"C:\\data\\export.gpkg"}}}),
         );
         assert_eq!(panel_form_text(&req, "convert-options", "out_path").as_deref(), Some(r"C:\\data\\export.gpkg"));
+    }
+
+    #[test]
+    fn conversion_path_diagnostic_reports_field_names_without_values() {
+        let req = request(
+            json!({"panel":{"convert-options":{"out_path":"C:/private/export.gpkg"}}}),
+            json!({"values":{"convert-options":{"out_table":"roads"}}}),
+        );
+        let message = conversion_path_diagnostic(&req);
+        assert!(message.contains("convert-options"));
+        assert!(message.contains("out_table"));
+        assert!(!message.contains("private"));
+        assert!(!message.contains("export.gpkg"));
     }
 
     #[test]
