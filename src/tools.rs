@@ -392,6 +392,33 @@ fn browser_map_layer(req: &Request) -> Result<Value> {
     Ok(json!({"panel":{"items":{"map-layer-details":{"text":details}}}}))
 }
 
+/// Form fields are dynamic panel state in RustGIS ABI 1; they are not declared
+/// in the panel manifest. Return them whenever the Browser state is refreshed.
+fn browser_convert_fields() -> Vec<Value> {
+    vec![
+        json!({
+            "id":"out_path","kind":"text","label":"Output dataset path",
+            "help":"Enter a destination such as C:\\data\\export.gpkg.","required":true
+        }),
+        json!({
+            "id":"out_table","kind":"text","label":"Output layer name",
+            "help":"Leave blank to keep the source name."
+        }),
+        json!({
+            "id":"mode","kind":"select","label":"If output exists",
+            "choices":["create","append","replace"],"default":"create"
+        }),
+        json!({
+            "id":"keep_int64","kind":"checkbox","label":"Keep 64-bit integers (File Geodatabase only)",
+            "default":false
+        }),
+        json!({
+            "id":"confirm","kind":"checkbox","label":"Confirm replace (a .bak copy is made first)",
+            "default":false
+        })
+    ]
+}
+
 fn browser_state() -> Result<Value> {
     let path = saved_browser_path()?;
     let map_layers = protocol::call("host.layers", json!({}))?;
@@ -411,7 +438,8 @@ fn browser_state() -> Result<Value> {
             "catalog-status":{"text":message},
             "map-layers":{"nodes":map_nodes},
             "map-layers-status":{"text":map_message},
-            "map-layer-details":{"text":"Select a map layer above to inspect its properties."}
+            "map-layer-details":{"text":"Select a map layer above to inspect its properties."},
+            "convert-options":{"fields":browser_convert_fields()}
         }
     }}))
 }
@@ -798,6 +826,17 @@ mod browser_path_tests {
             json!({"values":{"convert-options":{"out_path":r"C:\\data\\export.gpkg"}}}),
         );
         assert_eq!(panel_form_text(&req, "convert-options", "out_path").as_deref(), Some(r"C:\\data\\export.gpkg"));
+    }
+
+    #[test]
+    fn browser_conversion_form_fields_are_supplied_by_panel_state() {
+        let fields = browser_convert_fields();
+        let ids: Vec<_> = fields.iter().filter_map(|field| field.get("id").and_then(Value::as_str)).collect();
+        assert_eq!(ids, ["out_path", "out_table", "mode", "keep_int64", "confirm"]);
+        assert_eq!(fields[0]["kind"], "text");
+        assert_eq!(fields[0]["required"], true);
+        assert_eq!(fields[2]["kind"], "select");
+        assert_eq!(fields[3]["kind"], "checkbox");
     }
 
     #[test]
