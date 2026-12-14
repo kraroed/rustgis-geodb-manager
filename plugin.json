@@ -439,45 +439,7 @@
       {
         "kind": "form",
         "id": "convert-options",
-        "label": "Convert selected item",
-        "fields": [
-          {
-            "id": "out_path",
-            "label": "Output dataset path",
-            "kind": "text",
-            "help": "Enter a destination such as C:\\data\\export.gpkg.",
-            "required": true
-          },
-          {
-            "id": "out_table",
-            "label": "Output layer name",
-            "kind": "text",
-            "help": "Leave blank to keep the source name."
-          },
-          {
-            "id": "mode",
-            "label": "If output exists",
-            "kind": "select",
-            "choices": [
-              "create",
-              "append",
-              "replace"
-            ],
-            "default": "create"
-          },
-          {
-            "id": "keep_int64",
-            "label": "Keep 64-bit integers (File Geodatabase only)",
-            "kind": "checkbox",
-            "default": false
-          },
-          {
-            "id": "confirm",
-            "label": "Confirm replace (a .bak copy is made first)",
-            "kind": "checkbox",
-            "default": false
-          }
-        ]
+        "label": "Convert selected item"
       },
       {
         "kind": "button",
