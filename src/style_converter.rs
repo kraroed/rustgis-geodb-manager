@@ -101,6 +101,15 @@ fn find_number(value: &Value, keys: &[&str]) -> Option<f64> {
     }
 }
 
+fn embedded_image_count(value: &Value) -> usize {
+    match value {
+        Value::String(text) if text.starts_with("data:image/") && text.contains(";base64,") => 1,
+        Value::Object(map) => map.values().map(embedded_image_count).sum(),
+        Value::Array(values) => values.iter().map(embedded_image_count).sum(),
+        _ => 0,
+    }
+}
+
 fn find_rgb(value: &Value) -> Option<[u8; 3]> {
     match value {
         Value::Object(map) => {
@@ -170,15 +179,22 @@ fn write_outputs(items: &[StyleItem], output_dir: &Path, format: &str, source: &
             json!({
                 "name": item.name, "source_class": item.class, "category": item.category,
                 "tags": item.tags, "symbol_type": kind(item),
+                "embedded_image_count": embedded_image_count(&item.cim),
                 "preview": { "rgb": rgb, "size": find_number(&item.cim, &["size"]), "width": find_number(&item.cim, &["width"]) },
                 "cim": item.cim
             })
         }).collect();
+        let embedded_images: usize = items.iter().map(|item| embedded_image_count(&item.cim)).sum();
         let document = json!({
             "format": "rustgis-style-library", "format_version": 1,
             "source_format": "ArcGIS Pro .stylx", "source_file": source.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+            "embedded_image_count": embedded_images,
             "items": records,
-            "notes": ["Original CIM definitions are preserved. Unsupported or advanced ArcGIS symbol effects may require manual adjustment in the target renderer."]
+            "notes": [
+                "Original CIM definitions are preserved.",
+                "Embedded image data URLs inside CIM definitions are retained inline in this JSON document.",
+                "Unsupported or advanced ArcGIS symbol effects may require manual adjustment in the target renderer."
+            ]
         });
         let path = output_dir.join(format!("{stem}.rgstyle.json"));
         fs::write(&path, serde_json::to_vec_pretty(&document)?)?;
@@ -219,7 +235,7 @@ fn write_outputs(items: &[StyleItem], output_dir: &Path, format: &str, source: &
                     details.push_str(&format!("- {name}\n"));
                 }
             }
-            details.push_str("All original CIM definitions and embedded picture data remain preserved in the RustGIS .rgstyle.json output.\n");
+            details.push_str("Original CIM definitions and embedded picture data URLs remain preserved inline in the RustGIS .rgstyle.json output.\n");
             fs::write(&report, details)?;
             written.push(report);
         }
@@ -239,6 +255,7 @@ pub fn convert(source: &Path, output_dir: &Path, format: &str) -> Result<Value> 
         "panel": { "items": { "style-convert-status": { "text": format!("Converted {} style item(s). Wrote: {}", items.len(), files.join("; ")) } } },
         "messages": [format!("Converted {} ArcGIS Pro style item(s).", items.len()), format!("Output files: {}", files.join("; ")), "This is a best-effort conversion: the RustGIS file preserves original CIM JSON; QGIS output maps common marker, line, and fill symbols."],
         "style_items": items.len(),
+        "embedded_image_count": items.iter().map(|item| embedded_image_count(&item.cim)).sum::<usize>(),
         "output_files": files
     }))
 }
@@ -268,7 +285,7 @@ mod tests {
         let db = Connection::open(&source).unwrap();
         db.execute("CREATE TABLE ITEMS (ITEM INTEGER, CLASS TEXT, CATEGORY TEXT, NAME TEXT, TAGS TEXT, CONTENT TEXT)", []).unwrap();
         db.execute("INSERT INTO ITEMS (ITEM, CLASS, CATEGORY, NAME, TAGS, CONTENT) VALUES (1, 'Point Symbol', 'Test', 'Test marker', 'demo', ?1)",
-            [r#"{"type":"CIMPointSymbol","symbol":{"type":"CIMSymbolReference","symbol":{"type":"CIMPointSymbol","symbolLayers":[{"type":"CIMCharacterMarker"}]}}}"#.to_string() + "\0"]).unwrap();
+            [r#"{"type":"CIMPointSymbol","image":"data:image/png;base64,\niVBORw0KGgo=\n","symbol":{"type":"CIMSymbolReference","symbol":{"type":"CIMPointSymbol","symbolLayers":[{"type":"CIMCharacterMarker"}]}}}"#.to_string() + "\0"]).unwrap();
         drop(db);
 
         let items = read_items(&source).unwrap();
@@ -281,6 +298,9 @@ mod tests {
         assert!(output.join("sample.qgis-style.xml").is_file());
         let native: Value = serde_json::from_slice(&fs::read(output.join("sample.rgstyle.json")).unwrap()).unwrap();
         assert_eq!(native["items"][0]["name"], "Test marker");
+        assert_eq!(native["embedded_image_count"], 1);
+        assert_eq!(native["items"][0]["embedded_image_count"], 1);
+        assert_eq!(native["items"][0]["cim"]["image"], "data:image/png;base64,\niVBORw0KGgo=\n");
         assert!(native["items"][0]["cim"].is_object());
     }
 }
