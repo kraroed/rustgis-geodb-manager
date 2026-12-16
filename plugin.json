@@ -2,7 +2,7 @@
   "id": "geodb-manager",
   "name": "Geodatabase Manager",
   "version": "0.1.5",
-  "description": "Browse, edit and convert geodatabases, and migrate ArcGIS Pro style libraries into RustGIS and QGIS style formats.",
+  "description": "Browse, edit and convert geodatabases, and import ArcGIS Pro style libraries as native RustGIS styles.",
   "author": "kraroed",
   "license": "MIT",
   "abi": 1,
@@ -342,7 +342,7 @@
       "id": "convert-arcgis-style",
       "name": "Convert ArcGIS Style Library",
       "toolbox": "Styles",
-      "summary": "Imports an ArcGIS Pro .stylx library and exports RustGIS-native and/or QGIS style-library files.",
+      "summary": "Imports an ArcGIS Pro .stylx library as a native RustGIS style library, with optional QGIS export.",
       "params": [
         {
           "name": "path",
