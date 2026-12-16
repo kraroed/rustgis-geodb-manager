@@ -110,6 +110,34 @@ fn embedded_image_count(value: &Value) -> usize {
     }
 }
 
+fn find_rgb_for_layer(value: &Value, type_fragment: &str) -> Option<[u8; 3]> {
+    match value {
+        Value::Object(map) => {
+            if map.get("type").and_then(Value::as_str).is_some_and(|t| t.contains(type_fragment)) {
+                if let Some(rgb) = find_rgb(value) { return Some(rgb); }
+            }
+            map.values().find_map(|v| find_rgb_for_layer(v, type_fragment))
+        }
+        Value::Array(values) => values.iter().find_map(|v| find_rgb_for_layer(v, type_fragment)),
+        _ => None,
+    }
+}
+
+fn find_cim_color_alpha(value: &Value) -> Option<f64> {
+    match value {
+        Value::Object(map) => {
+            if map.get("type").and_then(Value::as_str).is_some_and(|t| t.contains("RGBColor")) {
+                if let Some(values) = map.get("values").and_then(Value::as_array) {
+                    if values.len() >= 4 { return values[3].as_f64(); }
+                }
+            }
+            map.values().find_map(find_cim_color_alpha)
+        }
+        Value::Array(values) => values.iter().find_map(find_cim_color_alpha),
+        _ => None,
+    }
+}
+
 fn find_rgb(value: &Value) -> Option<[u8; 3]> {
     match value {
         Value::Object(map) => {
@@ -211,8 +239,11 @@ fn native_geometry(item: &StyleItem) -> Option<&'static str> {
 fn native_style_item(item: &StyleItem) -> Option<Value> {
     let geometry = native_geometry(item)?;
     let rgb = find_rgb(&item.cim).unwrap_or([128, 128, 128]);
-    let alpha = find_number(&item.cim, &["alpha"]).unwrap_or(255.0);
-    let alpha = if alpha <= 1.0 { alpha * 255.0 } else { alpha }.round().clamp(0.0, 255.0) as u8;
+    // ArcGIS CIM RGB alpha is a percentage (0–100), unlike RustGIS's byte alpha (0–255).
+    let alpha = find_cim_color_alpha(&item.cim)
+        .or_else(|| find_number(&item.cim, &["alpha"]))
+        .unwrap_or(100.0);
+    let alpha = if alpha <= 100.0 { alpha * 2.55 } else { alpha }.round().clamp(0.0, 255.0) as u8;
     let color = [rgb[0], rgb[1], rgb[2], alpha];
     let width = find_number(&item.cim, &["width"]).unwrap_or(0.7).clamp(0.0, 50.0);
     let size = find_number(&item.cim, &["size"]).unwrap_or(7.0).clamp(0.0, 80.0);
@@ -227,10 +258,12 @@ fn native_style_item(item: &StyleItem) -> Option<Value> {
         json!("Circle")
     };
 
+    let outline = find_rgb_for_layer(&item.cim, "CIMSolidStroke")
+        .unwrap_or([35, 35, 35]);
     let (fill, stroke, stroke_width, marker_size) = match geometry {
         "Polyline" => (color, color, width, 0.0),
-        "Polygon" => (color, color, width, 0.0),
-        _ => (color, [35, 35, 35, 255], width.max(0.2), size),
+        "Polygon" => (color, [outline[0], outline[1], outline[2], 255], width, 0.0),
+        _ => (color, [outline[0], outline[1], outline[2], 255], width.max(0.2), size),
     };
 
     Some(json!({
