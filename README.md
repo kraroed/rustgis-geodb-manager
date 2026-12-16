@@ -32,12 +32,14 @@ an earlier copy: subsequent backups use `.bak.1`, `.bak.2`, and so on.
 ## ArcGIS Style Converter (Styles tab)
 
 The integrated **Convert ArcGIS Style Library** tool imports ArcGIS Pro `.stylx` files and writes:
-- RustGIS-native `.rgstyle.json` libraries, preserving each source item's CIM JSON and metadata.
-- QGIS style-library XML for common marker, line, and fill symbols, with a conversion report for items that cannot be represented by the basic QGIS mapping.
 
-Choose **both** (default), **RustGIS**, or **QGIS** output and provide an output folder. The converter is read-only against the source library and never overwrites the ArcGIS file. Complex ArcGIS effects, picture markers, 3D symbols, text symbols, and other advanced CIM constructs are retained in the RustGIS document but may need manual recreation in QGIS. Legacy ArcMap `.style` files are not yet supported; this first importer targets ArcGIS Pro `.stylx`.
+- A **native RustGIS `.rgisstyle` library** that can be added with RustGIS's Style › Styles › Add Style File command.
+- A companion `.source-cim.json` file preserving every original ArcGIS CIM definition, source metadata and embedded image data URL.
+- Optionally, a QGIS style-library XML for common marker, line and fill symbols, with a conversion report for items that cannot be represented by the basic QGIS mapping.
 
-The RustGIS JSON library is a portable preservation/interchange format in this release; direct application of its symbols to map layers depends on a future RustGIS renderer/style-library API. Embedded image data URLs contained in the original CIM definitions are retained inline in the JSON output, and the document reports the embedded-image count. This preserves source artwork data without claiming that the current RustGIS renderer can display every ArcGIS picture effect.
+Choose **both** (default), **RustGIS**, or **QGIS** output and provide an output folder. The converter opens the source library read-only and never overwrites the ArcGIS file. RustGIS styles use native single-symbol renderers; complex ArcGIS symbol layers are approximated in the native style, while the complete CIM and artwork remain preserved in the companion file. Supported point picture markers are carried into RustGIS where they fit its image limits. Legacy ArcMap `.style` files are not yet supported; this first importer targets ArcGIS Pro `.stylx`.
+
+The converter is a **RustGIS process plugin tool**, not a QGIS plugin. QGIS XML is an optional export format only.
 
 ## Finding GDAL
 
