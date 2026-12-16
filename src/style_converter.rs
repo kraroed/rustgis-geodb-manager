@@ -55,7 +55,9 @@ fn read_items(path: &Path) -> Result<Vec<StyleItem>> {
     for row in rows {
         let (name, class, category, tags, raw) = row?;
         let Some(raw) = raw else { continue };
-        let cim: Value = match serde_json::from_str(&raw) {
+        // ArcGIS Pro .stylx databases may store a trailing NUL character in
+        // TEXT CIM payloads. It is padding, not part of the JSON document.
+        let cim: Value = match serde_json::from_str(raw.trim_end_matches('\0')) {
             Ok(v) => v,
             Err(_) => continue,
         };
@@ -244,7 +246,7 @@ mod tests {
         let db = Connection::open(&source).unwrap();
         db.execute("CREATE TABLE ITEMS (ITEM INTEGER, CLASS TEXT, CATEGORY TEXT, NAME TEXT, TAGS TEXT, CONTENT TEXT)", []).unwrap();
         db.execute("INSERT INTO ITEMS (ITEM, CLASS, CATEGORY, NAME, TAGS, CONTENT) VALUES (1, 'Point Symbol', 'Test', 'Test marker', 'demo', ?1)",
-            [r#"{"type":"CIMPointSymbol","symbol":{"type":"CIMSymbolReference","symbol":{"type":"CIMPointSymbol","symbolLayers":[{"type":"CIMCharacterMarker"}]}}}"#]).unwrap();
+            [format!(r#"{"type":"CIMPointSymbol","symbol":{"type":"CIMSymbolReference","symbol":{"type":"CIMPointSymbol","symbolLayers":[{"type":"CIMCharacterMarker"}]}}}"#) + "\0"]).unwrap();
         drop(db);
 
         let items = read_items(&source).unwrap();
