@@ -29,6 +29,16 @@ SQLite-consistent snapshot (including committed WAL data); File Geodatabases are
 folders; Shapefiles are backed up with their same-stem sidecar files. Backups never overwrite
 an earlier copy: subsequent backups use `.bak.1`, `.bak.2`, and so on.
 
+## ArcGIS Style Converter (Styles tab)
+
+The integrated **Convert ArcGIS Style Library** tool imports ArcGIS Pro `.stylx` files and writes:
+- RustGIS-native `.rgstyle.json` libraries, preserving each source item's CIM JSON and metadata.
+- QGIS style-library XML for common marker, line, and fill symbols, with a conversion report for items that cannot be represented by the basic QGIS mapping.
+
+Choose **both** (default), **RustGIS**, or **QGIS** output and provide an output folder. The converter is read-only against the source library and never overwrites the ArcGIS file. Complex ArcGIS effects, picture markers, 3D symbols, text symbols, and other advanced CIM constructs are retained in the RustGIS document but may need manual recreation in QGIS. Legacy ArcMap `.style` files are not yet supported; this first importer targets ArcGIS Pro `.stylx`.
+
+The RustGIS JSON library is a portable preservation/interchange format in this release; direct application of its symbols to map layers depends on a future RustGIS renderer/style-library API.
+
 ## Finding GDAL
 
 The plugin looks for GDAL in this order: the folder named in the `GEODB_GDAL_BIN`
