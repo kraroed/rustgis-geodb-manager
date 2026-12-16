@@ -22,7 +22,7 @@ pub fn dispatch(req: &Request) -> Result<Value> {
         ("tool", "rename-field") => rename_field(req),
         ("tool", "drop-field") => drop_field(req),
         ("tool", "convert") => convert(req),
-        ("tool", "convert-arcgis-style") => convert_arcgis_style(req),
+        ("tool", "convert-arcgis-style") => style_converter::convert(\n            Path::new(&req.text("path")?),\n            Path::new(&req.text("out_dir")?),\n            &req.opt_text("format").unwrap_or_else(|| "both".into()),\n        ),
         (_, other) => bail!("unknown '{other}'"),
     }
 }
