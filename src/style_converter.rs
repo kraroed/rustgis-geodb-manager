@@ -420,7 +420,7 @@ mod tests {
         let db = Connection::open(&source).unwrap();
         db.execute("CREATE TABLE ITEMS (ITEM INTEGER, CLASS TEXT, CATEGORY TEXT, NAME TEXT, TAGS TEXT, CONTENT TEXT)", []).unwrap();
         db.execute("INSERT INTO ITEMS (ITEM, CLASS, CATEGORY, NAME, TAGS, CONTENT) VALUES (1, 'Point Symbol', 'Test', 'Test marker', 'demo', ?1)",
-            [r#"{"type":"CIMPointSymbol","image":"data:image/png;base64,\niVBORw0KGgo=\n","symbol":{"type":"CIMSymbolReference","symbol":{"type":"CIMPointSymbol","symbolLayers":[{"type":"CIMCharacterMarker"}]}}}"#.to_string() + "\0"]).unwrap();
+            [r#"{"type":"CIMPointSymbol","image":"data:image/png;base64,\niVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pYQAAAAASUVORK5CYII=\n","symbol":{"type":"CIMSymbolReference","symbol":{"type":"CIMPointSymbol","symbolLayers":[{"type":"CIMCharacterMarker"}]}}}"#.to_string() + "\0"]).unwrap();
         drop(db);
 
         let items = read_items(&source).unwrap();
@@ -435,9 +435,9 @@ mod tests {
         let native: Value = serde_json::from_slice(&fs::read(output.join("sample.rgisstyle")).unwrap()).unwrap();
         assert_eq!(native[0]["name"], "Test marker");
         assert_eq!(native[0]["geometry"], "Point");
-        assert_eq!(native[0]["renderer"]["Single"]["marker"]["Picture"], "iVBORw0KGgo=");
+        assert_eq!(native[0]["renderer"]["Single"]["marker"]["Picture"], "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pYQAAAAASUVORK5CYII=");
         let source: Value = serde_json::from_slice(&fs::read(output.join("sample.source-cim.json")).unwrap()).unwrap();
         assert_eq!(source["items"][0]["embedded_image_count"], 1);
-        assert_eq!(source["items"][0]["cim"]["image"], "data:image/png;base64,\niVBORw0KGgo=\n");
+        assert_eq!(source["items"][0]["cim"]["image"], "data:image/png;base64,\niVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pYQAAAAASUVORK5CYII=\n");
     }
 }
