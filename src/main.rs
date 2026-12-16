@@ -2,6 +2,7 @@
 
 mod backend;
 mod protocol;
+mod style_converter;
 mod tools;
 
 use anyhow::anyhow;
