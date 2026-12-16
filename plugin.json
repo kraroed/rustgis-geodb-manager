@@ -2,7 +2,7 @@
   "id": "geodb-manager",
   "name": "Geodatabase Manager",
   "version": "0.1.5",
-  "description": "Browse, edit and convert geodatabases: GeoPackage natively, and every other GDAL format (File Geodatabase, Shapefile, GeoParquet, FlatGeobuf...) through GDAL.",
+  "description": "Browse, edit and convert geodatabases, and migrate ArcGIS Pro style libraries into RustGIS and QGIS style formats.",
   "author": "kraroed",
   "license": "MIT",
   "abi": 1,
@@ -337,6 +337,40 @@
           "default": false
         }
       ]
+    },
+    {
+      "id": "convert-arcgis-style",
+      "name": "Convert ArcGIS Style Library",
+      "toolbox": "Styles",
+      "summary": "Imports an ArcGIS Pro .stylx library and exports RustGIS-native and/or QGIS style-library files.",
+      "params": [
+        {
+          "name": "path",
+          "label": "ArcGIS Pro style library (.stylx)",
+          "kind": "file",
+          "mode": "path",
+          "required": true,
+          "help": "Select an ArcGIS Pro .stylx style library. Legacy .style files are not supported by this first importer."
+        },
+        {
+          "name": "out_dir",
+          "label": "Output folder",
+          "kind": "text",
+          "required": true,
+          "help": "Enter an existing or new folder for the converted style files."
+        },
+        {
+          "name": "format",
+          "label": "Output formats",
+          "kind": "choice",
+          "choices": [
+            "both",
+            "rustgis",
+            "qgis"
+          ],
+          "default": "both"
+        }
+      ]
     }
   ],
   "tab": {
@@ -369,6 +403,12 @@
         "label": "Plugin",
         "items": [
           "status"
+        ]
+      },
+      {
+        "label": "Styles",
+        "items": [
+          "tool:convert-arcgis-style"
         ]
       }
     ]
