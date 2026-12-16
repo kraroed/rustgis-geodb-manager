@@ -236,4 +236,27 @@ mod tests {
         assert_eq!(find_rgb(&json!({"color":{"type":"CIMRGBColor","values":[12,34,56,100]}})), Some([12,34,56]));
         assert_eq!(xml_escape("a&<b>"), "a&amp;&lt;b&gt;");
     }
+
+    #[test]
+    fn converts_stylx_fixture_to_both_library_formats() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("sample.stylx");
+        let db = Connection::open(&source).unwrap();
+        db.execute("CREATE TABLE ITEMS (ITEM INTEGER, CLASS TEXT, CATEGORY TEXT, NAME TEXT, TAGS TEXT, CONTENT TEXT)", []).unwrap();
+        db.execute("INSERT INTO ITEMS (ITEM, CLASS, CATEGORY, NAME, TAGS, CONTENT) VALUES (1, 'Point Symbol', 'Test', 'Test marker', 'demo', ?1)",
+            [r#"{"type":"CIMPointSymbol","symbol":{"type":"CIMSymbolReference","symbol":{"type":"CIMPointSymbol","symbolLayers":[{"type":"CIMCharacterMarker"}]}}}"#]).unwrap();
+        drop(db);
+
+        let items = read_items(&source).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, "Test marker");
+        let output = temp.path().join("out");
+        let files = write_outputs(&items, &output, "both", &source).unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(output.join("sample.rgstyle.json").is_file());
+        assert!(output.join("sample.qgis-style.xml").is_file());
+        let native: Value = serde_json::from_slice(&fs::read(output.join("sample.rgstyle.json")).unwrap()).unwrap();
+        assert_eq!(native["items"][0]["name"], "Test marker");
+        assert!(native["items"][0]["cim"].is_object());
+    }
 }
