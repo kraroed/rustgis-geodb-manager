@@ -181,37 +181,124 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;").replace('\'', "&apos;")
 }
 
+fn find_image_data_url(value: &Value) -> Option<&str> {
+    match value {
+        Value::String(text) if text.starts_with("data:image/") && text.contains(";base64,") => Some(text),
+        Value::Object(map) => map.values().find_map(find_image_data_url),
+        Value::Array(values) => values.iter().find_map(find_image_data_url),
+        _ => None,
+    }
+}
+
+fn native_geometry(item: &StyleItem) -> Option<&'static str> {
+    match item.cim.get("type").and_then(Value::as_str) {
+        Some("CIMPointSymbol") => Some("Point"),
+        Some("CIMLineSymbol") => Some("Polyline"),
+        Some("CIMPolygonSymbol") => Some("Polygon"),
+        _ => {
+            let class = item.class.to_ascii_lowercase();
+            if class.contains("point") || class.contains("marker") { Some("Point") }
+            else if class.contains("line") { Some("Polyline") }
+            else if class.contains("polygon") || class.contains("fill") { Some("Polygon") }
+            else { None }
+        }
+    }
+}
+
+/// Build a real RustGIS StyleItem (the same shape RustGIS writes to .rgisstyle).
+/// Complex CIM layers are approximated by one native symbol; the companion source file
+/// keeps the complete original CIM and all embedded artwork for later refinement.
+fn native_style_item(item: &StyleItem) -> Option<Value> {
+    let geometry = native_geometry(item)?;
+    let rgb = find_rgb(&item.cim).unwrap_or([128, 128, 128]);
+    let alpha = find_number(&item.cim, &["alpha"]).unwrap_or(255.0);
+    let alpha = if alpha <= 1.0 { alpha * 255.0 } else { alpha }.round().clamp(0.0, 255.0) as u8;
+    let color = [rgb[0], rgb[1], rgb[2], alpha];
+    let width = find_number(&item.cim, &["width"]).unwrap_or(0.7).clamp(0.0, 50.0);
+    let size = find_number(&item.cim, &["size"]).unwrap_or(7.0).clamp(0.0, 80.0);
+
+    let marker = if geometry == "Point" {
+        find_image_data_url(&item.cim)
+            .and_then(|url| url.split_once(',').map(|(_, data)| data.trim()))
+            .filter(|base64| !base64.is_empty() && base64.len() <= 2 * 1024 * 1024)
+            .map(|base64| json!({"Picture": base64}))
+            .unwrap_or_else(|| json!("Circle"))
+    } else {
+        json!("Circle")
+    };
+
+    let (fill, stroke, stroke_width, marker_size) = match geometry {
+        "Polyline" => (color, color, width, 0.0),
+        "Polygon" => (color, color, width, 0.0),
+        _ => (color, [35, 35, 35, 255], width.max(0.2), size),
+    };
+
+    Some(json!({
+        "name": item.name,
+        "geometry": geometry,
+        "renderer": {
+            "Single": {
+                "fill": fill,
+                "stroke": stroke,
+                "stroke_width": stroke_width,
+                "size": marker_size,
+                "marker": marker
+            }
+        },
+        "labels": {
+            "enabled": false,
+            "field": "",
+            "size": 10.0,
+            "color": [43, 43, 43, 255],
+            "halo": true,
+            "bold": false,
+            "min_scale": null,
+            "max_scale": null,
+            "closest": null,
+            "farthest": null,
+            "placement": "Auto"
+        },
+        "transparency": 0.0
+    }))
+}
+
 fn write_outputs(items: &[StyleItem], output_dir: &Path, format: &str, source: &Path) -> Result<Vec<PathBuf>> {
     fs::create_dir_all(output_dir).with_context(|| format!("creating output folder '{}'", output_dir.display()))?;
     let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("arcgis-style");
     let mut written = Vec::new();
 
     if format == "both" || format == "rustgis" {
-        let records: Vec<Value> = items.iter().map(|item| {
-            let rgb = find_rgb(&item.cim);
-            json!({
-                "name": item.name, "source_class": item.class, "category": item.category,
-                "tags": item.tags, "symbol_type": kind(item),
+        // RustGIS's native style-file reader accepts a JSON array of StyleItem records.
+        let native: Vec<Value> = items.iter().filter_map(native_style_item).collect();
+        if native.is_empty() {
+            bail!("No symbols in this library could be represented as RustGIS styles.");
+        }
+        let path = output_dir.join(format!("{stem}.rgisstyle"));
+        fs::write(&path, serde_json::to_vec_pretty(&native)?)?;
+        written.push(path);
+
+        // Preserve the full CIM source separately. RustGIS ignores unknown style fields, so
+        // keeping this beside the native library avoids hiding source-only data in StyleItem.
+        let source_path = output_dir.join(format!("{stem}.source-cim.json"));
+        let source_document = json!({
+            "format": "arcgis-pro-cim-source",
+            "format_version": 1,
+            "source_file": source.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+            "items": items.iter().map(|item| json!({
+                "name": item.name,
+                "source_class": item.class,
+                "category": item.category,
+                "tags": item.tags,
                 "embedded_image_count": embedded_image_count(&item.cim),
-                "preview": { "rgb": rgb, "size": find_number(&item.cim, &["size"]), "width": find_number(&item.cim, &["width"]) },
                 "cim": item.cim
-            })
-        }).collect();
-        let embedded_images: usize = items.iter().map(|item| embedded_image_count(&item.cim)).sum();
-        let document = json!({
-            "format": "rustgis-style-library", "format_version": 1,
-            "source_format": "ArcGIS Pro .stylx", "source_file": source.file_name().and_then(|s| s.to_str()).unwrap_or(""),
-            "embedded_image_count": embedded_images,
-            "items": records,
+            })).collect::<Vec<_>>(),
             "notes": [
-                "Original CIM definitions are preserved.",
-                "Embedded image data URLs inside CIM definitions are retained inline in this JSON document.",
-                "Unsupported or advanced ArcGIS symbol effects may require manual adjustment in the target renderer."
+                "This companion file preserves the original ArcGIS Pro CIM definitions and embedded image data URLs.",
+                "The .rgisstyle file contains native RustGIS styles; complex ArcGIS symbol layers may be approximated."
             ]
         });
-        let path = output_dir.join(format!("{stem}.rgstyle.json"));
-        fs::write(&path, serde_json::to_vec_pretty(&document)?)?;
-        written.push(path);
+        fs::write(&source_path, serde_json::to_vec_pretty(&source_document)?)?;
+        written.push(source_path);
     }
 
     if format == "both" || format == "qgis" {
@@ -233,7 +320,6 @@ fn write_outputs(items: &[StyleItem], output_dir: &Path, format: &str, source: &
             .map(|item| item.name.as_str())
             .collect();
         if unsupported > 0 || !lossy.is_empty() {
-            // Report both omitted symbols and symbols reduced to a basic QGIS approximation.
             let report = output_dir.join(format!("{stem}.conversion-report.txt"));
             let mut details = format!(
                 "{unsupported} of {} items were not emitted as QGIS marker/line/fill symbols.\n",
@@ -248,7 +334,7 @@ fn write_outputs(items: &[StyleItem], output_dir: &Path, format: &str, source: &
                     details.push_str(&format!("- {name}\n"));
                 }
             }
-            details.push_str("Original CIM definitions and embedded picture data URLs remain preserved inline in the RustGIS .rgstyle.json output.\n");
+            details.push_str("Original CIM definitions and embedded picture data URLs remain preserved inline in the RustGIS source-CIM companion JSON.\n");
             fs::write(&report, details)?;
             written.push(report);
         }
@@ -266,7 +352,7 @@ pub fn convert(source: &Path, output_dir: &Path, format: &str) -> Result<Value> 
     let files: Vec<String> = outputs.iter().map(|p| p.display().to_string()).collect();
     Ok(json!({
         "panel": { "items": { "style-convert-status": { "text": format!("Converted {} style item(s). Wrote: {}", items.len(), files.join("; ")) } } },
-        "messages": [format!("Converted {} ArcGIS Pro style item(s).", items.len()), format!("Output files: {}", files.join("; ")), "This is a best-effort conversion: the RustGIS file preserves original CIM JSON; QGIS output maps common marker, line, and fill symbols."],
+        "messages": [format!("Converted {} ArcGIS Pro style item(s).", items.len()), format!("Output files: {}", files.join("; ")), "The .rgisstyle output is a native RustGIS style library; the companion source-CIM JSON preserves the complete ArcGIS definitions and embedded artwork. QGIS output is optional and best-effort."],
         "style_items": items.len(),
         "embedded_image_count": items.iter().map(|item| embedded_image_count(&item.cim)).sum::<usize>(),
         "output_files": files
@@ -309,14 +395,16 @@ mod tests {
         assert_eq!(items[0].name, "Test marker");
         let output = temp.path().join("out");
         let files = write_outputs(&items, &output, "both", &source).unwrap();
-        assert_eq!(files.len(), 2);
-        assert!(output.join("sample.rgstyle.json").is_file());
+        assert_eq!(files.len(), 3);
+        assert!(output.join("sample.rgisstyle").is_file());
+        assert!(output.join("sample.source-cim.json").is_file());
         assert!(output.join("sample.qgis-style.xml").is_file());
-        let native: Value = serde_json::from_slice(&fs::read(output.join("sample.rgstyle.json")).unwrap()).unwrap();
-        assert_eq!(native["items"][0]["name"], "Test marker");
-        assert_eq!(native["embedded_image_count"], 1);
-        assert_eq!(native["items"][0]["embedded_image_count"], 1);
-        assert_eq!(native["items"][0]["cim"]["image"], "data:image/png;base64,\niVBORw0KGgo=\n");
-        assert!(native["items"][0]["cim"].is_object());
+        let native: Value = serde_json::from_slice(&fs::read(output.join("sample.rgisstyle")).unwrap()).unwrap();
+        assert_eq!(native[0]["name"], "Test marker");
+        assert_eq!(native[0]["geometry"], "Point");
+        assert_eq!(native[0]["renderer"]["Single"]["marker"]["Picture"], "iVBORw0KGgo=");
+        let source: Value = serde_json::from_slice(&fs::read(output.join("sample.source-cim.json")).unwrap()).unwrap();
+        assert_eq!(source["items"][0]["embedded_image_count"], 1);
+        assert_eq!(source["items"][0]["cim"]["image"], "data:image/png;base64,\niVBORw0KGgo=\n");
     }
 }
