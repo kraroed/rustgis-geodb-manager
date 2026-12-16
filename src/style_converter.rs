@@ -268,7 +268,7 @@ mod tests {
         let db = Connection::open(&source).unwrap();
         db.execute("CREATE TABLE ITEMS (ITEM INTEGER, CLASS TEXT, CATEGORY TEXT, NAME TEXT, TAGS TEXT, CONTENT TEXT)", []).unwrap();
         db.execute("INSERT INTO ITEMS (ITEM, CLASS, CATEGORY, NAME, TAGS, CONTENT) VALUES (1, 'Point Symbol', 'Test', 'Test marker', 'demo', ?1)",
-            [format!(r#"{"type":"CIMPointSymbol","symbol":{"type":"CIMSymbolReference","symbol":{"type":"CIMPointSymbol","symbolLayers":[{"type":"CIMCharacterMarker"}]}}}"#) + "\0"]).unwrap();
+            [r#"{"type":"CIMPointSymbol","symbol":{"type":"CIMSymbolReference","symbol":{"type":"CIMPointSymbol","symbolLayers":[{"type":"CIMCharacterMarker"}]}}}"#.to_string() + "\0"]).unwrap();
         drop(db);
 
         let items = read_items(&source).unwrap();
