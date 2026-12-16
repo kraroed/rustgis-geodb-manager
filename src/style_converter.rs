@@ -195,10 +195,32 @@ fn write_outputs(items: &[StyleItem], output_dir: &Path, format: &str, source: &
         let path = output_dir.join(format!("{stem}.qgis-style.xml"));
         fs::write(&path, xml)?;
         written.push(path);
-        if unsupported > 0 {
-            // The RustGIS document retains all source records and explains unsupported conversions.
+        let lossy: Vec<&str> = items.iter()
+            .filter(|item| {
+                let cim = item.cim.to_string();
+                ["CIMPicture", "CIMGradient", "CIMGeometricEffect", "CIMMarkerPlacement", "CIM3D"]
+                    .iter().any(|kind| cim.contains(kind))
+            })
+            .map(|item| item.name.as_str())
+            .collect();
+        if unsupported > 0 || !lossy.is_empty() {
+            // Report both omitted symbols and symbols reduced to a basic QGIS approximation.
             let report = output_dir.join(format!("{stem}.conversion-report.txt"));
-            fs::write(&report, format!("{unsupported} of {} items were preserved in the RustGIS library but were not emitted as QGIS marker/line/fill symbols. Complex effects, picture markers, 3D symbols, and text symbols may need manual recreation.\n", items.len()))?;
+            let mut details = format!(
+                "{unsupported} of {} items were not emitted as QGIS marker/line/fill symbols.\\n",
+                items.len()
+            );
+            if !lossy.is_empty() {
+                details.push_str(&format!(
+                    "{} item(s) use advanced picture, gradient, geometric-effect, placement, or 3D CIM constructs. Their QGIS symbols are simplified approximations and will not retain the original ArcGIS appearance:\\n",
+                    lossy.len()
+                ));
+                for name in lossy {
+                    details.push_str(&format!("- {name}\\n"));
+                }
+            }
+            details.push_str("All original CIM definitions and embedded picture data remain preserved in the RustGIS .rgstyle.json output.\\n");
+            fs::write(&report, details)?;
             written.push(report);
         }
     }
