@@ -207,19 +207,19 @@ fn write_outputs(items: &[StyleItem], output_dir: &Path, format: &str, source: &
             // Report both omitted symbols and symbols reduced to a basic QGIS approximation.
             let report = output_dir.join(format!("{stem}.conversion-report.txt"));
             let mut details = format!(
-                "{unsupported} of {} items were not emitted as QGIS marker/line/fill symbols.\\n",
+                "{unsupported} of {} items were not emitted as QGIS marker/line/fill symbols.\n",
                 items.len()
             );
             if !lossy.is_empty() {
                 details.push_str(&format!(
-                    "{} item(s) use advanced picture, gradient, geometric-effect, placement, or 3D CIM constructs. Their QGIS symbols are simplified approximations and will not retain the original ArcGIS appearance:\\n",
+                    "{} item(s) use advanced picture, gradient, geometric-effect, placement, or 3D CIM constructs. Their QGIS symbols are simplified approximations and will not retain the original ArcGIS appearance:\n",
                     lossy.len()
                 ));
                 for name in lossy {
-                    details.push_str(&format!("- {name}\\n"));
+                    details.push_str(&format!("- {name}\n"));
                 }
             }
-            details.push_str("All original CIM definitions and embedded picture data remain preserved in the RustGIS .rgstyle.json output.\\n");
+            details.push_str("All original CIM definitions and embedded picture data remain preserved in the RustGIS .rgstyle.json output.\n");
             fs::write(&report, details)?;
             written.push(report);
         }
