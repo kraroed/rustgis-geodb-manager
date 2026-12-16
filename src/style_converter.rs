@@ -132,10 +132,23 @@ fn find_rgb(value: &Value) -> Option<[u8; 3]> {
 }
 
 fn kind(item: &StyleItem) -> &'static str {
-    let haystack = format!("{} {}", item.class, item.cim.to_string()).to_ascii_lowercase();
-    if haystack.contains("pointsymbol") || haystack.contains("marker") { "marker" }
-    else if haystack.contains("linesymbol") || haystack.contains("line") { "line" }
-    else if haystack.contains("polygonsymbol") || haystack.contains("fill") { "fill" }
+    // Classify from the root CIM symbol type first. Searching the full JSON
+    // for words such as "line" misclassifies polygon symbols that contain
+    // CIMGradientStroke or outline layers.
+    if let Some(root_type) = item.cim.get("type").and_then(Value::as_str) {
+        match root_type {
+            "CIMPointSymbol" => return "marker",
+            "CIMLineSymbol" => return "line",
+            "CIMPolygonSymbol" => return "fill",
+            _ => {}
+        }
+    }
+
+    // Fall back to the source class label for compatible .stylx variants.
+    let class = item.class.to_ascii_lowercase();
+    if class.contains("point") || class.contains("marker") { "marker" }
+    else if class.contains("line") { "line" }
+    else if class.contains("polygon") || class.contains("fill") { "fill" }
     else { "unknown" }
 }
 
@@ -267,7 +280,10 @@ mod tests {
     fn classifies_common_cim_symbols() {
         let marker = StyleItem { name:"m".into(), class:"".into(), category:"".into(), tags:"".into(), cim:json!({"type":"CIMPointSymbol"}) };
         let line = StyleItem { cim:json!({"type":"CIMLineSymbol"}), ..marker.clone() };
-        let fill = StyleItem { cim:json!({"type":"CIMPolygonSymbol"}), ..marker.clone() };
+        let fill = StyleItem {
+            cim:json!({"type":"CIMPolygonSymbol","symbolLayers":[{"type":"CIMGradientStroke","effects":[{"type":"CIMGeometricEffectDashes"}]}]}),
+            ..marker.clone()
+        };
         assert_eq!(kind(&marker), "marker");
         assert_eq!(kind(&line), "line");
         assert_eq!(kind(&fill), "fill");
