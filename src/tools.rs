@@ -3,6 +3,7 @@
 
 use crate::backend::{self, validate_name, FieldType, WriteMode};
 use crate::protocol::{self, Request};
+use crate::style_converter;
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -21,6 +22,7 @@ pub fn dispatch(req: &Request) -> Result<Value> {
         ("tool", "rename-field") => rename_field(req),
         ("tool", "drop-field") => drop_field(req),
         ("tool", "convert") => convert(req),
+        ("tool", "convert-arcgis-style") => convert_arcgis_style(req),
         (_, other) => bail!("unknown '{other}'"),
     }
 }
